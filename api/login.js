@@ -1,13 +1,1 @@
-import crypto from "crypto";
-export default function handler(req, res) {
-  if (req.method !== "POST") return res.status(405).json({ error: "method" });
-  const { phone, pin } = req.body || {};
-  const norm = String(phone || "").replace(/[\s-]/g, "");
-  const allowed = process.env.ALLOWED_PHONE || "";
-  const okPhone = norm === allowed || (allowed && norm.endsWith(allowed.slice(-10)));
-  if (okPhone && String(pin || "") === process.env.ACCESS_PIN) {
-    const token = crypto.createHmac("sha256", process.env.APP_SECRET || "zx").update("zx-session:" + pin).digest("hex");
-    return res.json({ ok: true, token });
-  }
-  return res.status(401).json({ ok: false, error: "رقم أو رمز غير صحيح" });
-}
+import e from"crypto";export default function r(r,o){if("POST"!==r.method)return o.status(405).json({error:"method"});const{phone:s,pin:t}=r.body||{},n=e=>String(e||"").replace(/[٠-٩]/g,e=>"٠١٢٣٤٥٦٧٨٩".indexOf(e)).replace(/[۰-۹]/g,e=>"۰۱۲۳۴۵۶۷۸۹".indexOf(e)),c=n(s).replace(/[\s-]/g,""),i=process.env.ALLOWED_PHONE||"",p=c===i||i&&c.endsWith(i.slice(-10)),a={owner:process.env.ACCESS_PIN,amelia:process.env.PIN_AMELIA,thiago:process.env.PIN_THIAGO},d=n(t).trim(),f=Object.keys(a).find(e=>a[e]&&d===a[e]);if(p&&f){const r=e.createHmac("sha256",process.env.APP_SECRET||"zx").update("zx-role:"+f).digest("hex");return o.json({ok:!0,token:r,role:f})}return o.status(401).json({ok:!1,error:"رقم أو رمز غير صحيح"})}

@@ -1,1 +1,24 @@
-{ "name": "T_a — مساعد تيفا", "short_name": "T_a", "start_url": "/", "display": "standalone", "background_color": "#070812", "theme_color": "#7c5cff", "dir": "rtl", "lang": "ar", "icons": [ { "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237c5cff'/%3E%3Cstop offset='1' stop-color='%2300d4ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='24' fill='url(%23g)'/%3E%3Ctext x='50' y='64' font-size='34' font-weight='bold' fill='white' text-anchor='middle' font-family='Arial'%3ET_a%3C/text%3E%3C/svg%3E", "sizes": "any", "type": "image/svg+xml" } ] }
+{
+ "name": "T_a — مساعد تيفا",
+ "short_name": "T_a",
+ "start_url": "/",
+ "display": "standalone",
+ "background_color": "#0f1420",
+ "theme_color": "#0f1420",
+ "dir": "rtl",
+ "lang": "ar",
+ "icons": [
+  {
+   "src": "/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}
