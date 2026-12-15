@@ -1,3 +1,8 @@
+// ta-ui-clean-v1 — clean shell: one 🧰 button, everything else in the drawer
+// (Teva 2026-12-15 23:07: «دا شكل منظر»). Fixes the v2 drawer sliding the
+// WRONG way in RTL (translateX(-105%) from the right edge left a visible
+// sliver of chips down the left edge) and adopts every remaining chip/action
+// row that ta-pro12/13/11 inserted into the composer.
 // ta-kb-fix-v2 — keyboard-safe composer + tools drawer (Teva 2026-12-15 22:56/22:57)
 // v1 sized the shell to visualViewport.height; in Teva's TWA WebView the
 // keyboard pans instead of resizing, so the composer stayed hidden.
@@ -29,16 +34,24 @@
     '#chat{padding-bottom:calc(var(--composer-h) + var(--kb-inset,0px) + 14px)}',
     'body.kb-open #avatarWrap{display:none}',
     'body.kb-open header{padding:6px 16px 4px}',
-    '#taDrawerBtn{position:fixed;inset-inline-start:10px;bottom:calc(var(--composer-h) + var(--kb-inset,0px) + 12px);z-index:46;width:48px;height:48px;border-radius:16px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:21px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4)}',
+    '#taDrawerBtn{position:fixed;left:10px;bottom:calc(var(--composer-h) + var(--kb-inset,0px) + 12px);z-index:46;width:48px;height:48px;border-radius:16px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:21px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4);opacity:.55;transition:opacity .2s}',
+    '#taDrawerBtn:active,#taDrawerBtn:focus-visible{opacity:1}',
     '#taDrawerScrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:47;display:none}',
-    '#taDrawer{position:fixed;top:0;bottom:0;inset-inline-start:0;width:min(320px,86vw);z-index:48;background:var(--panel);border-inline-end:1px solid var(--line);transform:translateX(105%);transition:transform .25s ease;overflow-y:auto;padding:16px 14px calc(20px + env(safe-area-inset-bottom))}',
-    'html[dir="rtl"] #taDrawer,body[dir="rtl"] #taDrawer{transform:translateX(-105%)}',
-    '#taDrawer.open{transform:translateX(0)}',
+    // Drawer sits at inset-inline-start (right edge in RTL). Closed = pushed
+    // PAST that edge: RTL needs translateX(+105%), LTR translateX(-105%).
+    // visibility:hidden while closed guarantees no sliver ever peeks.
+    '#taDrawer{position:fixed;top:0;bottom:0;inset-inline-start:0;width:min(320px,86vw);z-index:48;background:var(--panel);border-inline-end:1px solid var(--line);transform:translateX(-105%);visibility:hidden;transition:transform .25s ease,visibility 0s linear .25s;overflow-y:auto;padding:16px 14px calc(20px + env(safe-area-inset-bottom))}',
+    'html[dir="rtl"] #taDrawer,body[dir="rtl"] #taDrawer{transform:translateX(105%)}',
+    '#taDrawer.open{transform:translateX(0);visibility:visible;transition:transform .25s ease}',
     '#taDrawer h3{font-size:15px;margin-bottom:10px}',
+    '#taDrawer h4.taSec{font-size:12px;color:var(--mut);margin:16px 0 8px;font-weight:700}',
     '#taDrawer #chips{flex-wrap:wrap;overflow:visible;padding:0;gap:8px}',
     '#taDrawer .chip{min-height:44px}',
-    '#taDrawer #taStyleRow{flex-wrap:wrap;margin-top:14px}',
-    '#taDrawer #taResearchBtn{position:static!important;margin-top:14px;min-height:44px;width:100%}'
+    '#taDrawer #taStyleRow{flex-wrap:wrap;margin-top:4px}',
+    '#taDrawer #taResearchBtn{position:static!important;margin-top:4px;min-height:44px;width:100%}',
+    '#taDrawer #taQuick12,#taDrawer #taVerify13{flex-wrap:wrap;gap:8px;padding:0}',
+    '#taDrawer #taQuick12 button,#taDrawer #taVerify13 button{min-height:44px;padding:8px 12px!important;font-size:13px!important}',
+    '#taDrawer #taSpeed{margin-top:4px}'
   ].join('\n');
   var st = document.createElement('style');
   st.id = 'ta-kb-fix-style';
@@ -48,7 +61,12 @@
   // ---- drawer: move existing chip nodes (handlers preserved) ----
   var scrim = document.createElement('div'); scrim.id = 'taDrawerScrim';
   var drawer = document.createElement('div'); drawer.id = 'taDrawer';
-  drawer.innerHTML = '<h3>🧰 الأدوات والاختصارات</h3>';
+  drawer.innerHTML = '<h3>🧰 الأدوات والاختصارات</h3>'
+    + '<h4 class="taSec">⚡ إجراءات سريعة</h4><div id="taSecQuick"></div>'
+    + '<h4 class="taSec">🎬 اختصارات الشات</h4><div id="taSecChips"></div>'
+    + '<h4 class="taSec">✍️ أسلوب الرد</h4><div id="taSecStyle"></div>'
+    + '<h4 class="taSec">🔎 بحث متقدم</h4><div id="taSecResearch"></div>'
+    + '<h4 class="taSec">📶 حالة الاتصال</h4><div id="taSecSpeed"></div>';
   var btn = document.createElement('button');
   btn.id = 'taDrawerBtn'; btn.type = 'button'; btn.textContent = '🧰';
   btn.setAttribute('aria-label', 'الأدوات والاختصارات');
@@ -61,16 +79,27 @@
   }
   btn.addEventListener('click', function () { openDrawer(!drawer.classList.contains('open')); });
   scrim.addEventListener('click', function () { openDrawer(false); });
-  function adopt(id) {
+  function adopt(id, secId) {
     var n = document.getElementById(id);
-    if (n && n.parentNode !== drawer) drawer.appendChild(n);
+    var host = document.getElementById(secId) || drawer;
+    if (n && n.parentNode !== host) host.appendChild(n);
   }
-  adopt('chips'); adopt('taStyleRow'); adopt('taResearchBtn');
-  // Later scripts (ta-pro17) add buttons after us — adopt them as they appear.
+  function adoptAll() {
+    adopt('taQuick12', 'taSecQuick');   // pro12: لخّص/راجع الأرقام/حوّل لفصحى/سؤال تعليق/وضع القراءة
+    adopt('taVerify13', 'taSecQuick');  // pro13: راجع إجابتك/احفظ آخر إجابة
+    adopt('chips', 'taSecChips');
+    adopt('taStyleRow', 'taSecStyle');
+    adopt('taResearchBtn', 'taSecResearch');
+    adopt('taSpeed', 'taSecSpeed');     // pro11: health/latency line
+  }
+  adoptAll();
+  // Later scripts add buttons after us — adopt them as they appear, anywhere.
   if (window.MutationObserver) {
-    new MutationObserver(function () { adopt('taResearchBtn'); adopt('taStyleRow'); })
-      .observe(document.body, { childList: true, subtree: false });
+    new MutationObserver(function () { adoptAll(); })
+      .observe(document.body, { childList: true, subtree: true });
   }
+  // Sweep once more after full load in case a script ran late.
+  window.addEventListener('load', function () { setTimeout(adoptAll, 300); });
   // Close drawer when a chip inside it is tapped (action runs, panel gets out of the way)
   drawer.addEventListener('click', function (e) {
     if (e.target.closest && e.target.closest('.chip,button')) setTimeout(function () { openDrawer(false); }, 60);
@@ -132,5 +161,5 @@
     input.addEventListener('blur', function () { setTimeout(apply, 80); });
   }
   apply();
-  window.__taKbFix = { v: 'ta-kb-fix-v2', computeInset: computeInset, computeOverlap: computeOverlap, apply: apply, openDrawer: openDrawer };
+  window.__taKbFix = { v: 'ta-kb-fix-v2', ui: 'ta-ui-clean-v1', computeInset: computeInset, computeOverlap: computeOverlap, apply: apply, openDrawer: openDrawer, adoptAll: adoptAll };
 })();
