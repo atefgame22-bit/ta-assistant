@@ -25,6 +25,10 @@ export default async function e(req,s){
       const u=new URL(String(n||""));
       if("https:"!==u.protocol) return s.status(400).json({error:"روابط https بس"});
       if(blockedHost(u.hostname.toLowerCase())) return s.status(400).json({error:"الرابط ده مش مسموح"});
+      const _t0=Date.now();
+      const _ck="url:"+u.toString();
+      const _hit=cacheGet(_ck);
+      if(_hit) return s.json({..._hit,cached:true,ms:Date.now()-_t0});
       const res=await tfetch(u.toString(),{headers:{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36","Accept-Language":"ar,en;q=0.8"},redirect:"follow"},9000);
       const ct=(res.headers.get("content-type")||"").toLowerCase();
       if(ct && !/text\/html|text\/plain|application\/xhtml|application\/json/.test(ct)) return s.status(400).json({error:"نوع المحتوى ده مش صفحة نصية"});
@@ -48,7 +52,9 @@ export default async function e(req,s){
         if(links.length>=10)break;
       }
       const wordCount=full?full.split(/\s+/).length:0;
-      return s.json({ok:res.ok,status:res.status,title,description:desc.slice(0,400),headings,excerpt,text,words:wordCount,truncated:full.length>8000,finalUrl:res.url||u.toString(),published,links,readingMinutes:Math.max(1,Math.round(wordCount/180)),lang:langOf(full.slice(0,2000))});
+      const _payload={ok:res.ok,status:res.status,title,description:desc.slice(0,400),headings,excerpt,text,words:wordCount,truncated:full.length>8000,finalUrl:res.url||u.toString(),published,links,readingMinutes:Math.max(1,Math.round(wordCount/180)),lang:langOf(full.slice(0,2000)),cached:false,ms:Date.now()-_t0};
+      if(res.ok) cacheSet(_ck,_payload);
+      return s.json(_payload);
     }catch(err){
       const m=String(err.message||err);
       return s.status(/timeout|abort/i.test(m)?504:500).json({error:/timeout|abort/i.test(m)?"الصفحة اتأخرت في الرد، حاول تاني":m});

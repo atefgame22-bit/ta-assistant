@@ -336,3 +336,241 @@ if($('scBtn'))$('scBtn').onclick=async()=>{const o=$('scOut');o.textContent='⏳
     o.innerHTML='<b>'+done+'/'+items.length+' ('+pct+'%)</b> — '+verdict+'<br>'+rows.join('<br>')+'<br>اتنسخت القائمة — الصقها في غرفة الفريق مع الملف.';
   };
 })();
+
+// ---- hourly 2026-12-15 15:26: voice split + thumbnail checker (101-102) ----
+(function(){
+  function $(id){return document.getElementById(id)}
+  function esc(t){return String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+  function words(t){return String(t||'').trim().split(/\s+/).filter(Boolean)}
+  // PURE-FNS-START
+  function taVoiceSplit(lines){
+    var out=[], noura=0, aisha=0, totalSec=0;
+    lines.forEach(function(l){
+      var w=words(l).length;
+      var quoted=/[«"“]/.test(l);
+      var voice=(w<=6||(quoted&&w<=8))?'aisha':'noura';
+      var chunks=[l];
+      if(voice==='noura'&&l.length>90){
+        chunks=[]; var rest=l;
+        while(rest.length>90){
+          var cut=Math.max(rest.lastIndexOf('،',90),rest.lastIndexOf('.',90),rest.lastIndexOf(' ',90));
+          if(cut<30) cut=90;
+          chunks.push(rest.slice(0,cut+1).trim()); rest=rest.slice(cut+1).trim();
+        }
+        if(rest) chunks.push(rest);
+      }
+      chunks.forEach(function(c){
+        var sec=Math.max(0.8,words(c).length/2.4);
+        out.push({voice:voice,text:c,sec:Math.round(sec*10)/10});
+        totalSec+=sec; if(voice==='noura')noura++; else aisha++;
+      });
+    });
+    return {items:out,noura:noura,aisha:aisha,totalSec:Math.round(totalSec*10)/10};
+  }
+  function taThumbScore(text){
+    var t=String(text||'').trim(), w=words(t).length, rows=[], score=0;
+    if(w>=2&&w<=4){score+=3;rows.push('✅ عدد الكلمات '+w+' (مثالي لغلاف)')}
+    else if(w===5){score+=2;rows.push('⚠️ 5 كلمات — قلّل لكلمة أو اتنين')}
+    else if(w===1){score+=1;rows.push('⚠️ كلمة واحدة — ضعيفة كغلاف، زوّد كلمة فضول')}
+    else{rows.push('❌ '+w+' كلمة — الغلاف لازم يبقى 2–4 كلمات بخط كبير')}
+    var curiosity=/[؟?]/.test(t)||/\d/.test(t)||/(ليه|إزاي|ازاي|سر|مفاجأة|محدش|أقوى|أغرب|آخر|أول)/.test(t);
+    if(curiosity){score+=3;rows.push('✅ فيه خطاف فضول (سؤال/رقم/كلمة مشوّقة)')}
+    else rows.push('⚠️ مفيش خطاف فضول — زوّد سؤال أو رقم أو كلمة زي «ليه/سر»');
+    var burn=/(الأحلام مش للبيع|الصدق|الأمانة|العبرة|المغزى|الدرس|الخير|الشر)/.test(t);
+    if(!burn){score+=2;rows.push('✅ مش بيحرق العبرة')} else rows.push('❌ بيحرق العبرة — الغلاف يفتح فضول مش يلخّص الدرس');
+    if(t.length<=30){score+=1;rows.push('✅ الطول '+t.length+' حرف (يُقرأ في ثانية)')} else rows.push('⚠️ الطول '+t.length+' حرف — اختصر لـ30 أو أقل');
+    var generic=/^(حكاية|قصة|فيديو|جديد)$/.test(t);
+    if(!generic){score+=1;rows.push('✅ مش عنوان عام')} else rows.push('⚠️ عنوان عام — سمّي الحادثة نفسها');
+    return {score:score,rows:rows,words:w};
+  }
+  // PURE-FNS-END
+  var anchor=document.querySelector('[data-ttab="pro6"]');
+  if(anchor && !document.querySelector('[data-ttab="pro7"]')){
+    var nb=document.createElement('button'); nb.className='iconbtn'; nb.dataset.ttab='pro7'; nb.textContent='🎙️ بنود 101–102';
+    anchor.parentNode.appendChild(nb);
+    nb.addEventListener('click',function(){
+      document.querySelectorAll('[id^="ttab-"]').forEach(function(p){p.style.display='none';});
+      var t=$('ttab-pro7'); if(t)t.style.display='block';
+    });
+  }
+  var closeBtn=$('toolsClose');
+  if(closeBtn && !$('ttab-pro7')){
+    var pane=document.createElement('div'); pane.id='ttab-pro7'; pane.style.display='none';
+    pane.innerHTML='<p style="color:var(--mut);font-size:12px">101) موزّع الأصوات: noura للنص الكامل وaisha للجمل القصيرة (≤6 كلمات أو حوار قصير) — بيقسّم سطور noura الطويلة ≤90 حرف ويقدّر المدة وينزّل خطة التسجيل. 102) فاحص نص الغلاف /10: كلمات قليلة بخط كبير وخطاف فضول من غير حرق العبرة.</p>'
+      +'<textarea id="vsIn" rows="7" style="width:100%" placeholder="الصق سطور السكريبت، سطر لكل نبضة…"></textarea>'
+      +'<button class="iconbtn" id="vsBtn">🎙️ وزّع الأصوات</button><div id="vsOut" style="margin-top:6px"></div>'
+      +'<hr><input id="thIn" style="width:100%" placeholder="نص الغلاف/الصورة المصغرة (2–4 كلمات)…">'
+      +'<button class="iconbtn" id="thBtn">🖼️ افحص الغلاف</button><div id="thOut" style="margin-top:6px"></div>';
+    closeBtn.parentNode.insertBefore(pane, closeBtn);
+  }
+  if($('vsBtn'))$('vsBtn').onclick=function(){
+    var lines=($('vsIn').value||'').split(/\n+/).map(function(x){return x.trim()}).filter(Boolean), o=$('vsOut');
+    if(lines.length<2){o.textContent='الصق سطرين على الأقل من السكريبت.';return;}
+    var r=taVoiceSplit(lines);
+    var rows=r.items.map(function(it,i){return (i+1)+'. '+(it.voice==='noura'?'🎙️ noura':'💬 aisha')+' ('+it.sec+'ث) '+esc(it.text)});
+    var txt='خطة تسجيل الأصوات\n'+r.items.map(function(it){return (it.voice==='noura'?'NOURA: ':'AISHA: ')+it.text}).join('\n')+'\nالمدة الكلية ≈'+r.totalSec+' ثانية';
+    var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download='voice-plan.txt';a.click();
+    if(navigator.clipboard)navigator.clipboard.writeText(txt);
+    o.innerHTML='noura: <b>'+r.noura+'</b> · aisha: <b>'+r.aisha+'</b> · المدة ≈<b>'+r.totalSec+' ثانية</b> '+(r.totalSec<=62?'✅ داخل الدقيقة':'⚠️ فوق الدقيقة')+'<br>'+rows.join('<br>')+'<br>اتنسخت الخطة واتنزّلت voice-plan.txt';
+  };
+  if($('thBtn'))$('thBtn').onclick=function(){
+    var t=($('thIn').value||'').trim(), o=$('thOut');
+    if(!t){o.textContent='اكتب نص الغلاف الأول.';return;}
+    var r=taThumbScore(t);
+    var verdict=r.score>=8?'✅ غلاف جاهز':(r.score>=6?'⚠️ عدّل النقط اللي فوق':'❌ أعد صياغة الغلاف');
+    o.innerHTML='النتيجة: <b>'+r.score+'/10</b> — '+verdict+'<br>'+r.rows.join('<br>');
+  };
+})();
+
+// ---- hourly 2026-12-15 15:26: chat UI (95-99), moved here to keep index.html deployable ----
+(function(){
+  // ---- hourly 2026-12-15 15:26: speed+reliability+interface (95-99) ----
+  var chat=document.getElementById('chat'), row=document.getElementById('row'), sendBtn=document.getElementById('send');
+  if(!chat||!row) return;
+  var st=document.createElement('style');
+  st.textContent='.ta-hit{outline:2px solid var(--acc,#8ab4ff)!important;outline-offset:2px}'
+    +'#taStopBtn{display:none;background:#7a1f1f;color:#fff;border:0;border-radius:10px;padding:0 12px;min-height:44px;font-weight:700}'
+    +'#taQpill{position:fixed;left:10px;bottom:96px;z-index:60;background:#7a5a1f;color:#fff;border-radius:999px;padding:6px 12px;font-size:12px;display:none}'
+    +'#taSearchBar{position:fixed;left:8px;right:8px;bottom:92px;z-index:61;background:var(--card,#1c2433);border:1px solid var(--bd,#334);border-radius:12px;padding:8px;display:none;gap:6px;align-items:center}'
+    +'#taSearchBar input{flex:1;min-height:40px;border-radius:8px;padding:0 10px}'
+    +'.ta-codecopy{display:block;margin:4px 0 8px}';
+  document.head.appendChild(st);
+  // 95) stop-generation button (visible only while sending)
+  var stop=document.createElement('button'); stop.id='taStopBtn'; stop.type='button'; stop.textContent='⏹️ وقّف';
+  stop.setAttribute('aria-label','إيقاف توليد الرد');
+  stop.addEventListener('click',function(){ window.__taCancel=true; if(window.__taAbort) window.__taAbort(); });
+  row.insertBefore(stop, sendBtn);
+  setInterval(function(){ stop.style.display=window._sending?'block':'none'; },250);
+  // 96) offline queue pill + auto-flush on reconnect
+  var pill=document.createElement('div'); pill.id='taQpill'; document.body.appendChild(pill);
+  function qGet(){ try{return JSON.parse(localStorage.getItem('zx_chatq')||'[]')}catch(e){return[]} }
+  function qSet(q){ try{localStorage.setItem('zx_chatq',JSON.stringify(q))}catch(e){} }
+  window.__taQupd=function(){ var n=qGet().length; pill.textContent='📴 في طابور الإرسال: '+n; pill.style.display=n?'block':'none'; };
+  function qFlush(){
+    if(!navigator.onLine||window._sending) return;
+    var q=qGet(); if(!q.length){window.__taQupd();return;}
+    var t=q.shift(); qSet(q); window.__taQupd();
+    if(typeof window.send==='function') window.send(t);
+  }
+  window.addEventListener('online',function(){ setTimeout(qFlush,400); });
+  setInterval(qFlush,4000); window.__taQupd();
+  // 97) in-chat search with prev/next jump
+  var sBtn=document.createElement('button'); sBtn.type='button'; sBtn.className='iconbtn'; sBtn.textContent='🔎';
+  sBtn.title='بحث في الشات'; sBtn.setAttribute('aria-label','بحث في الشات');
+  row.insertBefore(sBtn, stop);
+  var bar=document.createElement('div'); bar.id='taSearchBar';
+  bar.innerHTML='<input id="taSearchIn" type="search" placeholder="ابحث في الشات…" autocomplete="off">'
+    +'<span id="taSearchCount" style="font-size:12px;opacity:.8">0/0</span>'
+    +'<button type="button" class="iconbtn" id="taSearchPrev">⬆</button>'
+    +'<button type="button" class="iconbtn" id="taSearchNext">⬇</button>'
+    +'<button type="button" class="iconbtn" id="taSearchClose">✕</button>';
+  document.body.appendChild(bar);
+  var hits=[], hi=-1;
+  function paintHits(){
+    chat.querySelectorAll('.ta-hit').forEach(function(m){m.classList.remove('ta-hit')});
+    document.getElementById('taSearchCount').textContent=hits.length?((hi+1)+'/'+hits.length):'0/0';
+    if(hi>=0&&hits[hi]){ hits[hi].classList.add('ta-hit'); hits[hi].scrollIntoView({block:'center',behavior:'smooth'}); }
+  }
+  function runSearch(){
+    var q=(document.getElementById('taSearchIn').value||'').trim().toLowerCase();
+    hits=[]; hi=-1;
+    if(q){ chat.querySelectorAll('.msg').forEach(function(m){ if((m.textContent||'').toLowerCase().indexOf(q)>=0) hits.push(m); }); if(hits.length) hi=0; }
+    paintHits();
+  }
+  sBtn.addEventListener('click',function(){ bar.style.display=bar.style.display==='flex'?'none':'flex'; if(bar.style.display==='flex') document.getElementById('taSearchIn').focus(); });
+  document.getElementById('taSearchClose').addEventListener('click',function(){ bar.style.display='none'; hits=[]; hi=-1; paintHits(); });
+  document.getElementById('taSearchIn').addEventListener('input',runSearch);
+  document.getElementById('taSearchNext').addEventListener('click',function(){ if(hits.length){hi=(hi+1)%hits.length; paintHits();} });
+  document.getElementById('taSearchPrev').addEventListener('click',function(){ if(hits.length){hi=(hi-1+hits.length)%hits.length; paintHits();} });
+  // 98) export chat transcript (.md)
+  var eBtn=document.createElement('button'); eBtn.type='button'; eBtn.className='iconbtn'; eBtn.textContent='⬇️';
+  eBtn.title='تنزيل الشات'; eBtn.setAttribute('aria-label','تنزيل نسخة من الشات');
+  row.insertBefore(eBtn, stop);
+  eBtn.addEventListener('click',function(){
+    var lines=['# شات T_a — '+new Date().toLocaleString('ar-EG',{timeZone:'Africa/Cairo'}),''];
+    chat.querySelectorAll('.msg').forEach(function(m){
+      var who=m.classList.contains('me')?'تيفا':'T_a';
+      var txt=m.dataset&&m.dataset.raw?m.dataset.raw:(m.textContent||'').trim();
+      if(txt) lines.push('**'+who+':** '+txt,'');
+    });
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/markdown'}));
+    a.download='ta-chat.md'; a.click();
+    eBtn.textContent='✅'; setTimeout(function(){eBtn.textContent='⬇️'},1500);
+  });
+  // 99) copy buttons on code blocks
+  function addCopy(root){
+    root.querySelectorAll('pre:not([data-cp])').forEach(function(pre){
+      pre.dataset.cp='1';
+      var b=document.createElement('button'); b.type='button'; b.className='iconbtn ta-codecopy'; b.textContent='📋 نسخ الكود';
+      b.addEventListener('click',function(){ if(navigator.clipboard) navigator.clipboard.writeText(pre.textContent||''); b.textContent='✅ اتنسخ'; setTimeout(function(){b.textContent='📋 نسخ الكود'},1500); });
+      pre.parentNode.insertBefore(b, pre.nextSibling);
+    });
+  }
+  addCopy(chat);
+  new MutationObserver(function(){ addCopy(chat); }).observe(chat,{childList:true,subtree:true});
+})();
+
+// ---- smart scroll + DOM cap (0927), moved from index.html 2026-12-15 15:26 to keep index deployable ----
+(function(){
+  var chat=document.getElementById('chat'), input=document.getElementById('input'), send=document.getElementById('send');
+  if(!chat) return;
+  window.__taNearBottom=true;
+  var unseen=0, MAX=120, hidden=[];
+  var pill=document.createElement('button'); pill.id='taNewPill'; pill.type='button';
+  document.body.appendChild(pill);
+  function showPill(){ pill.textContent='⬇ رسائل جديدة ('+unseen+')'; pill.style.display=unseen>0?'block':'none'; }
+  pill.addEventListener('click',function(){ chat.scrollTop=chat.scrollHeight; unseen=0; showPill(); });
+  chat.addEventListener('scroll',function(){
+    window.__taNearBottom=(chat.scrollHeight-chat.scrollTop-chat.clientHeight)<240;
+    if(window.__taNearBottom && unseen){ unseen=0; showPill(); }
+  },{passive:true});
+  function stamp(el){
+    if(el.querySelector('.ta-time')) return;
+    var s=document.createElement('span'); s.className='ta-time';
+    var d=new Date(), hh=String(d.getHours()).padStart(2,'0'), mm=String(d.getMinutes()).padStart(2,'0');
+    s.textContent=hh+':'+mm; el.appendChild(s);
+  }
+  function lazyImgs(el){ el.querySelectorAll('img').forEach(function(im){ im.loading='lazy'; im.decoding='async'; }); }
+  function trimDom(){
+    var msgs=chat.querySelectorAll('.msg');
+    if(msgs.length<=MAX) return;
+    var excess=msgs.length-MAX, frag=[];
+    for(var i=0;i<excess;i++){ frag.push(msgs[i]); }
+    frag.forEach(function(m){ hidden.push(m); m.remove(); });
+    var btn=document.getElementById('taOlder');
+    if(!btn){
+      btn=document.createElement('button'); btn.id='taOlder'; btn.type='button';
+      btn.addEventListener('click',function(){
+        var ref=chat.firstChild, batch=hidden.splice(0,40);
+        batch.forEach(function(m){ chat.insertBefore(m,ref); });
+        btn.textContent='عرض رسائل أقدم ('+hidden.length+')';
+        if(!hidden.length) btn.remove();
+      });
+      chat.insertBefore(btn, chat.firstChild);
+    }
+    btn.textContent='عرض رسائل أقدم ('+hidden.length+')';
+  }
+  new MutationObserver(function(muts){
+    muts.forEach(function(m){
+      m.addedNodes.forEach(function(n){
+        if(n.nodeType!==1) return;
+        if(n.classList && n.classList.contains('msg')){
+          stamp(n); lazyImgs(n);
+          if(window.__taNearBottom===false && !n.classList.contains('me')){ unseen++; showPill(); }
+        }
+      });
+    });
+    trimDom();
+  }).observe(chat,{childList:true});
+  if(input){
+    function grow(){
+      input.style.height='auto';
+      input.style.height=Math.min(input.scrollHeight,124)+'px';
+      if(send) send.classList.toggle('ta-off', !input.value.trim());
+    }
+    input.addEventListener('input',grow,{passive:true});
+    input.addEventListener('focus',grow);
+    grow();
+  }
+})();
