@@ -27,9 +27,13 @@ export default async function e(req,s){
       const title=dec((raw.match(/<title[^>]*>([^<]*)<\/title>/i)||[])[1]||"").trim();
       const desc=dec((raw.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']*)["']/i)||raw.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i)||[])[1]||"").trim();
       const main=(raw.match(/<article[\s\S]*?<\/article>/i)||raw.match(/<main[\s\S]*?<\/main>/i)||[])[0]||raw;
-      const full=strip(main.replace(/<header[\s\S]*?<\/header>/gi," ").replace(/<footer[\s\S]*?<\/footer>/gi," ").replace(/<nav[\s\S]*?<\/nav>/gi," "));
+      const cleaned=main.replace(/<header[\s\S]*?<\/header>/gi," ").replace(/<footer[\s\S]*?<\/footer>/gi," ").replace(/<nav[\s\S]*?<\/nav>/gi," ");
+      const full=strip(cleaned);
       const text=full.slice(0,8000);
-      return s.json({ok:res.ok,status:res.status,title,description:desc.slice(0,400),text,words:full?full.split(/\s+/).length:0,truncated:full.length>8000,finalUrl:res.url||u.toString()});
+      const headings=[...cleaned.matchAll(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi)].map(m=>strip(m[2])).filter(h=>h.length>2).slice(0,12);
+      const paras=[...cleaned.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)].map(m=>strip(m[1])).filter(p=>p.length>60);
+      const excerpt=paras.slice(0,3).join(" ").slice(0,600);
+      return s.json({ok:res.ok,status:res.status,title,description:desc.slice(0,400),headings,excerpt,text,words:full?full.split(/\s+/).length:0,truncated:full.length>8000,finalUrl:res.url||u.toString()});
     }catch(err){
       const m=String(err.message||err);
       return s.status(/timeout|abort/i.test(m)?504:500).json({error:/timeout|abort/i.test(m)?"الصفحة اتأخرت في الرد، حاول تاني":m});
@@ -39,20 +43,37 @@ export default async function e(req,s){
     const q=String(a||"").trim();
     if(!q) return s.status(400).json({error:"اكتب كلمة البحث"});
     const lang=/[\u0600-\u06FF]/.test(q)?"ar":"en";
-    const [wiki,ddg]=await Promise.all([
+    const [wiki,ddg,ddgHtml]=await Promise.all([
       tfetch(`https://${lang}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=5&format=json`,{headers:{"User-Agent":"T_a/1.0"}},6000).then(x=>x.json()).catch(()=>[]),
-      tfetch("https://api.duckduckgo.com/?q="+encodeURIComponent(q)+"&format=json&no_html=1&skip_disambig=1",{headers:{"User-Agent":"T_a/1.0"}},6000).then(x=>x.json()).catch(()=>({}))
+      tfetch("https://api.duckduckgo.com/?q="+encodeURIComponent(q)+"&format=json&no_html=1&skip_disambig=1",{headers:{"User-Agent":"T_a/1.0"}},6000).then(x=>x.json()).catch(()=>({})),
+      tfetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(q),{headers:{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36","Accept-Language":"ar,en;q=0.8"}},7000).then(x=>x.text()).catch(()=>"")
     ]);
     const out=[],seen=new Set();
     const push=(title,url,snippet,source)=>{const k=(url||title||"").toLowerCase();if(!title||seen.has(k))return;seen.add(k);out.push({title:String(title).slice(0,160),url:url||"",snippet:strip(snippet).slice(0,320),source})};
     if(ddg&&ddg.AbstractText) push(ddg.Heading||q,ddg.AbstractURL||"",ddg.AbstractText,"DuckDuckGo");
     const titles=(wiki&&wiki[1])||[],snips=(wiki&&wiki[2])||[],urls=(wiki&&wiki[3])||[];
     for(let k=0;k<titles.length;k++) push(titles[k],urls[k]||"",snips[k],"Wikipedia");
+    if(ddgHtml){
+      const blocks=ddgHtml.split(/result__body/).slice(1,9);
+      for(const b of blocks){
+        const aM=b.match(/class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+        if(!aM) continue;
+        let url=dec(aM[1]);
+        const ud=url.match(/[?&]uddg=([^&]+)/);
+        if(ud){try{url=decodeURIComponent(ud[1])}catch{}}
+        if(!/^https:\/\//i.test(url)) continue;
+        const snM=b.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/i);
+        push(strip(aM[2]),url,snM?snM[1]:"","Web");
+      }
+    }
+    const terms=q.toLowerCase().split(/\s+/).filter(w=>w.length>2);
+    const score=r=>{const hay=(r.title+" "+r.snippet).toLowerCase();return terms.reduce((acc,w)=>acc+(hay.includes(w)?1:0),0)+(r.source==="Wikipedia"?0.5:0)+(r.source==="DuckDuckGo"?1:0)};
+    out.sort((x,y)=>score(y)-score(x));
     if(titles[0]){
       const sum=await tfetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titles[0])}`,{headers:{"User-Agent":"T_a/1.0"}},5000).then(x=>x.json()).catch(()=>({}));
       const hit=out.find(x=>x.title===titles[0]);
       if(hit&&sum&&sum.extract) hit.snippet=strip(sum.extract).slice(0,500);
     }
-    return s.json({ok:true,results:out.slice(0,6),count:out.length});
+    return s.json({ok:true,results:out.slice(0,8),count:out.length});
   }catch(err){return s.status(500).json({error:String(err.message||err)})}
 }
