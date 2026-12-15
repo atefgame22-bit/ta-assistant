@@ -715,3 +715,4 @@ if($('scBtn'))$('scBtn').onclick=async()=>{const o=$('scOut');o.textContent='⏳
     showPin();
   }
 })();
+
