@@ -574,3 +574,144 @@ if($('scBtn'))$('scBtn').onclick=async()=>{const o=$('scOut');o.textContent='⏳
     grow();
   }
 })();
+
+// ---- hourly 2026-12-15 15:44: beat map + motion prompt + daily report + pin (103-108) ----
+(function(){
+  function $(id){return document.getElementById(id)}
+  function esc(t){return String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+  function words(t){return String(t||'').trim().split(/\s+/).filter(Boolean)}
+  function num(t){var s=String(t||'').replace(/[٠-٩]/g,function(c){return '٠١٢٣٤٥٦٧٨٩'.indexOf(c)}).replace(/[,\s]/g,'');var n=parseInt(s,10);return isNaN(n)?0:n}
+  // PURE-FNS-START
+  function taBeatMap(lines){
+    var t=0, rows=[], slow=0, fast=0;
+    lines.forEach(function(l,i){
+      var w=words(l).length, sec=Math.max(0.8,w/2.4), start=t; t+=sec;
+      var flag='✅', note='';
+      if(sec>6){flag='⚠️';note='طويل — اقطع أو قسّم (الإيقاع 3–6ث)';slow++}
+      else if(sec<1.8){flag='⚡';note='سريع جدًا — ادمج مع اللي بعده';fast++}
+      rows.push({i:i+1,start:Math.round(start*10)/10,end:Math.round(t*10)/10,sec:Math.round(sec*10)/10,words:w,flag:flag,note:note,text:l});
+    });
+    var total=Math.round(t*10)/10;
+    var verdict=(total>=45&&total<=62)?'✅ داخل الدقيقة':(total<45?'⚠️ قصير — زوّد نبضة أو اتنين':'❌ فوق الدقيقة — اختصر');
+    return {rows:rows,total:total,cuts:lines.length,avg:lines.length?Math.round(total/lines.length*10)/10:0,slow:slow,fast:fast,verdict:verdict};
+  }
+  function taMotionPromptScore(prompt){
+    var p=String(prompt||''), low=p.toLowerCase(), rows=[], score=0, missing=[];
+    function chk(ok,pts,good,bad){if(ok){score+=pts;rows.push('✅ '+good)}else{rows.push('❌ '+bad);missing.push(bad)}}
+    chk(/(reference|character sheet|مرجع|صورة مرجعية|ورقة شخصية|reference image)/i.test(p),1.5,'معرّف المرجع/الشخصية','عرّف المرجع (reference/ورقة شخصية) قبل الوصف');
+    chk(/(\d+\s*[-–—]\s*\d+\s*(s|sec|ث)|segment|مقطع|ثوانٍ|ثواني)/i.test(p),1.5,'مقسّم لمقاطع زمنية','قسّم الكليب لمقاطع زمنية (0–3ث، 3–8ث…)');
+    chk(/(camera|كاميرا|close.?up|wide|static|ثابتة|zoom|pan|tracking|لقطة)/i.test(p),1.5,'حركة الكاميرا محددة','حدّد الكاميرا (ثابتة/قريبة/واسعة)');
+    chk(/(9:16|vertical|عمودي|720x1280|1080x1920|portrait)/i.test(p),1,'المقاس العمودي 9:16 مذكور','اكتب 9:16 عمودي صراحة');
+    chk(/(same (actor|character|person)|نفس (الشخصية|الممثل)|consistent|continuity|ثبات|نفس الملامح)/i.test(p),1.5,'ثبات الشخصية من أول فريم لآخره','اكتب ثبات نفس الشخصية/الملامح طول الكليب');
+    chk(/(walks|runs|moves|opens|raises|turns|يمشي|يجري|يتحرك|يفتح|يرفع|يلتفت|يقف|يجلس)/i.test(p),1,'فيه حركة فعلية واضحة','سمِّ الحركة بفعل واضح (يمشي/يرفع/يلتفت)');
+    var asksVoice=/(says|speaks|dialogue|voice|يتكلم|يقول|حوار|صوت)/i.test(p);
+    var muteNote=/(mute|silent|no audio|بدون صوت|صامت|noura|نورا)/i.test(p);
+    chk(!asksVoice||muteNote,1,'مش معتمد على صوت المحرك (noura هي الصوت)','البرومبت بيطلب كلام/صوت — اكتب mute وصوت noura في المونتاج');
+    chk(/(avoid|no extra|negative|بدون|لا تضيف|ممنوع|extra (people|hands)|أيدي|لافتات|signage|watermark)/i.test(p),1,'فيه نفي/قيود (ناس زيادة/أيدي/لافتات)','زوّد نفي: بدون ناس زيادة، أيدي سليمة، بدون لافتات');
+    score=Math.round(score*10)/10;
+    return {score:score,rows:rows,missing:missing};
+  }
+  function taDailyReport(lines,opts){
+    opts=opts||{}; var goal=opts.goal||1000000, days=opts.daysLeft||0, yday=opts.yesterday||0, dateStr=opts.date||'';
+    var vids=[], pt={yt:0,fb:0,tt:0}, grand=0;
+    lines.forEach(function(l){
+      var parts=String(l).split('|').map(function(x){return x.trim()});
+      if(parts.length<2) return;
+      var yt=num(parts[1]), fb=num(parts[2]), tt=num(parts[3]);
+      var tot=yt+fb+tt; grand+=tot; pt.yt+=yt; pt.fb+=fb; pt.tt+=tt;
+      vids.push({name:parts[0],yt:yt,fb:fb,tt:tt,total:tot});
+    });
+    var remaining=Math.max(0,goal-grand);
+    var perDay=days>0?Math.ceil(remaining/days):0;
+    var delta=yday?grand-yday:null;
+    var pace=(delta!==null&&perDay>0)?(delta>=perDay?'✅ الإيقاع كفاية لليوم':'⚠️ الإيقاع أقل من المطلوب اليومي'):null;
+    var linesOut=['📊 تقرير أرقام بطاطس — '+dateStr,'الإجمالي: '+grand.toLocaleString('en-US')+' مشاهدة (يوتيوب '+pt.yt.toLocaleString('en-US')+' · فيسبوك '+pt.fb.toLocaleString('en-US')+' · تيك توك '+pt.tt.toLocaleString('en-US')+')'];
+    if(delta!==null) linesOut.push('الزيادة عن امبارح: '+(delta>=0?'+':'')+delta.toLocaleString('en-US'));
+    vids.forEach(function(v){linesOut.push('• '+v.name+': '+v.total.toLocaleString('en-US')+' (YT '+v.yt.toLocaleString('en-US')+' / FB '+v.fb.toLocaleString('en-US')+' / TT '+v.tt.toLocaleString('en-US')+')')});
+    linesOut.push('المتبقي للمليون: '+remaining.toLocaleString('en-US')+(days>0?' على '+days+' يوم ≈ '+perDay.toLocaleString('en-US')+'/يوم':''));
+    if(pace) linesOut.push('الإيقاع: '+pace);
+    return {vids:vids,platforms:pt,grand:grand,remaining:remaining,perDay:perDay,delta:delta,pace:pace,text:linesOut.join('\n')};
+  }
+  // PURE-FNS-END
+  var anchor=document.querySelector('[data-ttab="pro7"]')||document.querySelector('[data-ttab="pro6"]');
+  if(anchor && !document.querySelector('[data-ttab="pro8"]')){
+    var nb=document.createElement('button'); nb.className='iconbtn'; nb.dataset.ttab='pro8'; nb.textContent='🎬 بنود 103–105';
+    anchor.parentNode.appendChild(nb);
+    nb.addEventListener('click',function(){
+      document.querySelectorAll('[id^="ttab-"]').forEach(function(p){p.style.display='none';});
+      var t=$('ttab-pro8'); if(t)t.style.display='block';
+    });
+  }
+  var closeBtn=$('toolsClose');
+  if(closeBtn && !$('ttab-pro8')){
+    var pane=document.createElement('div'); pane.id='ttab-pro8'; pane.style.display='none';
+    pane.innerHTML='<p style="color:var(--mut);font-size:12px">103) خريطة إيقاع السكريبت: كل سطر بزمنه من البداية للنهاية، وتنبيه للسطور الطويلة فوق 6 ثوانٍ أو السريعة جدًا، وملف beat-map.txt. 104) فاحص برومبت الحركة /10 لFlow/Agnes: مرجع، مقاطع زمنية، كاميرا، ثبات شخصية، ونفي. 105) منسّق تقرير الأرقام اليومي 19:00: سطر لكل فيديو بصيغة «الاسم | يوتيوب | فيسبوك | تيك توك».</p>'
+      +'<textarea id="bmIn" rows="7" style="width:100%" placeholder="الصق سطور السكريبت، سطر لكل نبضة…"></textarea>'
+      +'<button class="iconbtn" id="bmBtn">🎬 اعمل خريطة الإيقاع</button><div id="bmOut" style="margin-top:6px"></div>'
+      +'<hr><textarea id="mpIn" rows="5" style="width:100%" placeholder="الصق برومبت الحركة (Flow/Agnes)…"></textarea>'
+      +'<button class="iconbtn" id="mpBtn">🎥 افحص البرومبت</button><div id="mpOut" style="margin-top:6px"></div>'
+      +'<hr><textarea id="drIn" rows="5" style="width:100%" placeholder="الولد اللي باع كشكوله | 120 | 40 | 30"></textarea>'
+      +'<input id="drDays" type="number" min="1" placeholder="الأيام المتبقية" style="width:48%"> <input id="drYday" type="number" min="0" placeholder="إجمالي امبارح" style="width:48%">'
+      +'<button class="iconbtn" id="drBtn">📊 اعمل تقرير 19:00</button><div id="drOut" style="margin-top:6px"></div>';
+    closeBtn.parentNode.insertBefore(pane, closeBtn);
+  }
+  if($('bmBtn'))$('bmBtn').onclick=function(){
+    var lines=($('bmIn').value||'').split(/\n+/).map(function(x){return x.trim()}).filter(Boolean), o=$('bmOut');
+    if(lines.length<2){o.textContent='الصق سطرين على الأقل من السكريبت.';return;}
+    var r=taBeatMap(lines);
+    var txt='خريطة إيقاع السكريبت\n'+r.rows.map(function(x){return x.i+'. ['+x.start+'–'+x.end+'ث] ('+x.sec+'ث) '+x.flag+' '+x.text+(x.note?' — '+x.note:'')}).join('\n')+'\nالإجمالي '+r.total+'ث · '+r.cuts+' قطع · متوسط النبضة '+r.avg+'ث · '+r.verdict;
+    var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download='beat-map.txt';a.click();
+    if(navigator.clipboard)navigator.clipboard.writeText(txt);
+    o.innerHTML='<b>'+r.total+' ثانية</b> · '+r.cuts+' قطع · متوسط '+r.avg+'ث · طويل: '+r.slow+' · سريع: '+r.fast+' — '+r.verdict+'<br>'+r.rows.map(function(x){return x.i+'. ['+x.start+'–'+x.end+'ث] '+x.flag+' '+esc(x.text)+(x.note?' <i>'+esc(x.note)+'</i>':'')}).join('<br>')+'<br>اتنسخت الخريطة واتنزّلت beat-map.txt';
+  };
+  if($('mpBtn'))$('mpBtn').onclick=function(){
+    var p=($('mpIn').value||'').trim(), o=$('mpOut');
+    if(p.length<20){o.textContent='الصق برومبت حركة كامل الأول.';return;}
+    var r=taMotionPromptScore(p);
+    var verdict=r.score>=8?'✅ برومبت جاهز للتوليد':(r.score>=5?'⚠️ كمّل الناقص قبل ما تصرف كريديت':'❌ أعد كتابة البرومبت — ناقص أساسيات');
+    o.innerHTML='النتيجة: <b>'+r.score+'/10</b> — '+verdict+'<br>'+r.rows.join('<br>')+(r.missing.length?'<br><b>الناقص:</b> '+r.missing.map(esc).join('؛ '):'');
+  };
+  if($('drBtn'))$('drBtn').onclick=function(){
+    var lines=($('drIn').value||'').split(/\n+/).filter(function(x){return x.trim()}), o=$('drOut');
+    if(!lines.length){o.textContent='اكتب سطر فيديو واحد على الأقل بصيغة: الاسم | يوتيوب | فيسبوك | تيك توك';return;}
+    var d=new Date(), dateStr=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    var r=taDailyReport(lines,{daysLeft:num($('drDays').value),yesterday:num($('drYday').value),date:dateStr});
+    if(navigator.clipboard)navigator.clipboard.writeText(r.text);
+    o.innerHTML='<b>'+r.grand.toLocaleString('en-US')+' مشاهدة</b> · المتبقي '+r.remaining.toLocaleString('en-US')+(r.perDay?' · مطلوب ≈'+r.perDay.toLocaleString('en-US')+'/يوم':'')+(r.pace?'<br>'+r.pace:'')+'<br><pre style="white-space:pre-wrap">'+esc(r.text)+'</pre>اتنسخ التقرير — الصقه في الشات أو الغرفة.';
+  };
+  // 108) pinned reply bar
+  var chat=$('chat');
+  if(chat && !$('taPinBar')){
+    var bar=document.createElement('div'); bar.id='taPinBar';
+    bar.style.cssText='display:none;position:sticky;top:0;z-index:30;background:var(--panel2,#1c1c30);border-bottom:1px solid var(--line,#333);padding:8px 12px;font-size:12.5px;cursor:pointer';
+    chat.parentNode.insertBefore(bar, chat);
+    var pinned=null; try{pinned=JSON.parse(localStorage.getItem('zx_pin')||'null')}catch(e){}
+    function showPin(){
+      if(!pinned||!pinned.text){bar.style.display='none';return;}
+      bar.style.display='block';
+      bar.innerHTML='📌 '+esc(pinned.text.slice(0,140))+' <button id="taPinX" style="float:left;background:none;border:none;color:inherit;font-size:14px">✕</button>';
+      var x=$('taPinX'); if(x)x.onclick=function(ev){ev.stopPropagation();pinned=null;try{localStorage.removeItem('zx_pin')}catch(e){}showPin();};
+    }
+    bar.addEventListener('click',function(){
+      if(!pinned) return;
+      var msgs=chat.querySelectorAll('.msg'), target=null;
+      msgs.forEach(function(m){if(!target&&(m.textContent||'').indexOf(pinned.text.slice(0,40))>=0)target=m;});
+      if(target){target.scrollIntoView({behavior:'smooth',block:'center'});target.style.outline='2px solid var(--acc,#7c5cff)';setTimeout(function(){target.style.outline=''},1600);}
+    });
+    function addPinBtn(el){
+      if(el.querySelector('.ta-pin')) return;
+      var b=document.createElement('button'); b.className='ta-pin'; b.type='button'; b.textContent='📌';
+      b.title='ثبّت الرد ده'; b.style.cssText='background:none;border:none;font-size:13px;opacity:.6;margin-top:4px;cursor:pointer;min-width:44px;min-height:32px';
+      b.addEventListener('click',function(){
+        var clone=el.cloneNode(true); clone.querySelectorAll('.ta-pin,.ta-time,button').forEach(function(n){n.remove()});
+        pinned={text:(clone.textContent||'').trim().slice(0,600),ts:Date.now()};
+        try{localStorage.setItem('zx_pin',JSON.stringify(pinned))}catch(e){}
+        showPin();
+      });
+      el.appendChild(b);
+    }
+    chat.querySelectorAll('.msg').forEach(addPinBtn);
+    new MutationObserver(function(muts){muts.forEach(function(m){m.addedNodes.forEach(function(n){if(n.nodeType===1&&n.classList&&n.classList.contains('msg'))addPinBtn(n);});});}).observe(chat,{childList:true});
+    showPin();
+  }
+})();

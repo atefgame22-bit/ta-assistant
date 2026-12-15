@@ -7,6 +7,24 @@ function cacheGet(k){const v=_cache.get(k);if(!v)return null;if(Date.now()-v.t>3
 function cacheSet(k,d){_cache.set(k,{t:Date.now(),d});if(_cache.size>40){const first=_cache.keys().next().value;_cache.delete(first)}}
 function domainOf(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch{return ""}}
 function langOf(t){const ar=(String(t||"").match(/[\u0600-\u06FF]/g)||[]).length;const en=(String(t||"").match(/[A-Za-z]/g)||[]).length;return ar>en?"ar":(en>0?"en":"")}
+
+const STOPW=new Set("the a an and or of to in is are was were for on with as at by from that this it its be has have had not but في من إلى على أن إن ما لا لم لن هو هي كان كانت مع عن بعد قبل عند لدى بين غير كل أي هذا هذه ذلك تلك التي الذي وهو وهي كما لقد قد يتم يكون تكون".split(/\s+/));
+function summarizeText(t,maxSent=3){
+  const sents=String(t||"").replace(/\s+/g," ").split(/(?<=[.!?؟。])\s+|(?<=[.!?؟])\s+/).map(x=>x.trim()).filter(x=>x.length>=40&&x.length<=400);
+  if(!sents.length) return "";
+  const freq={};
+  const wordsOf=x=>x.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(w=>w.length>2&&!STOPW.has(w));
+  sents.forEach(x=>wordsOf(x).forEach(w=>{freq[w]=(freq[w]||0)+1}));
+  const scored=sents.map((x,i)=>{const ws=wordsOf(x);const sc=ws.reduce((a,w)=>a+(freq[w]||0),0)/Math.max(1,Math.sqrt(ws.length));return{x,i,sc}});
+  const top=scored.sort((a,b)=>b.sc-a.sc).slice(0,maxSent).sort((a,b)=>a.i-b.i);
+  return top.map(o=>o.x).join(" ").slice(0,900);
+}
+function diversify(list,cap=3,limit=8){
+  const counts={},picked=[],skipped=[];
+  for(const r of list){const d=r.domain||domainOf(r.url)||"_";if((counts[d]||0)<cap){counts[d]=(counts[d]||0)+1;picked.push(r)}else skipped.push(r);if(picked.length>=limit)break}
+  if(picked.length<limit){for(const r of skipped){if(picked.length>=limit)break;picked.push(r)}}
+  return picked.slice(0,limit);
+}
 function blockedHost(e){
   if(!e) return true;
   if(e==="localhost"||e.endsWith(".local")||e.endsWith(".internal")||e==="metadata.google.internal") return true;
@@ -52,7 +70,7 @@ export default async function e(req,s){
         if(links.length>=10)break;
       }
       const wordCount=full?full.split(/\s+/).length:0;
-      const _payload={ok:res.ok,status:res.status,title,description:desc.slice(0,400),headings,excerpt,text,words:wordCount,truncated:full.length>8000,finalUrl:res.url||u.toString(),published,links,readingMinutes:Math.max(1,Math.round(wordCount/180)),lang:langOf(full.slice(0,2000)),cached:false,ms:Date.now()-_t0};
+      const summary=summarizeText(full);const _payload={ok:res.ok,status:res.status,title,description:desc.slice(0,400),headings,excerpt,summary,text,words:wordCount,truncated:full.length>8000,finalUrl:res.url||u.toString(),published,links,readingMinutes:Math.max(1,Math.round(wordCount/180)),lang:langOf(full.slice(0,2000)),cached:false,ms:Date.now()-_t0};
       if(res.ok) cacheSet(_ck,_payload);
       return s.json(_payload);
     }catch(err){
@@ -106,9 +124,10 @@ export default async function e(req,s){
       if(hit&&sum&&sum.extract) hit.snippet=strip(sum.extract).slice(0,500);
     }
     out.forEach(r=>{r.domain=domainOf(r.url);r.score=Math.round(score(r)*10)/10});
-    const sliced=out.slice(0,8);
+    const sliced=diversify(out,3,8);
     const sources={}; sliced.forEach(r=>{sources[r.source]=(sources[r.source]||0)+1});
-    const payload={ok:true,results:sliced,count:out.length,sources,wikiLang,cached:false,ms:Date.now()-t0};
+    const domains={}; sliced.forEach(r=>{if(r.domain)domains[r.domain]=(domains[r.domain]||0)+1});
+    const payload={ok:true,results:sliced,count:out.length,sources,domains,uniqueDomains:Object.keys(domains).length,wikiLang,cached:false,ms:Date.now()-t0};
     cacheSet(cacheKey,payload);
     return s.json(payload);
   }catch(err){return s.status(500).json({error:String(err.message||err)})}
