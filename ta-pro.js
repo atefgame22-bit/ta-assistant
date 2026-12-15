@@ -94,3 +94,76 @@ if($('scBtn'))$('scBtn').onclick=async()=>{const o=$('scOut');o.textContent='⏳
   };
 })();
 
+
+// ---- hourly 2026-12-15 07:26: tools fix + production tools (78-83) + mobile UX ----
+(function(){
+  // 78) fix blank tools tabs pro2-pro5 (index handler only knew vid/des/code/srv/pro)
+  document.querySelectorAll('[data-ttab]').forEach(function(b){
+    b.addEventListener('click',function(){
+      document.querySelectorAll('[id^="ttab-"]').forEach(function(p){p.style.display='none';});
+      var t=document.getElementById('ttab-'+b.dataset.ttab);
+      if(t)t.style.display='block';
+    });
+  });
+  // add pro6 tab button + pane
+  var tabRow=document.querySelector('[data-ttab="pro5"]');
+  if(tabRow && !document.querySelector('[data-ttab="pro6"]')){
+    var nb=document.createElement('button'); nb.className='iconbtn'; nb.dataset.ttab='pro6'; nb.textContent='🧩 بنود 78–83';
+    tabRow.parentNode.appendChild(nb);
+    nb.addEventListener('click',function(){
+      document.querySelectorAll('[id^="ttab-"]').forEach(function(p){p.style.display='none';});
+      var t=document.getElementById('ttab-pro6'); if(t)t.style.display='block';
+    });
+  }
+  var closeBtn=document.getElementById('toolsClose');
+  if(closeBtn && !document.getElementById('ttab-pro6')){
+    var pane=document.createElement('div'); pane.id='ttab-pro6'; pane.style.display='none';
+    pane.innerHTML='<p style="color:var(--mut);font-size:13px">بنود التطوير 78–83: أدوات إنتاج سريعة على جهازك، من غير أي صرف.</p>'
+    +'<h4>79) فاحص الهوك والاحتفاظ</h4><textarea id="hkIn" rows="4" style="width:100%" placeholder="الصق سكريبت الشورت…"></textarea><button class="iconbtn" id="hkBtn">افحص الهوك</button><div id="hkOut" style="font-size:13px;line-height:1.9;margin-top:6px"></div>'
+    +'<h4>80) مقسّم المشاهد (شوت شيت)</h4><textarea id="shIn" rows="4" style="width:100%" placeholder="سطر لكل جملة من السكريبت…"></textarea><button class="iconbtn" id="shBtn">قسّم ونزّل الشوت شيت</button><div id="shOut" style="font-size:13px;line-height:1.9;margin-top:6px"></div>'
+    +'<h4>81) منظّف النص العربي</h4><textarea id="clIn" rows="4" style="width:100%" placeholder="الصق النص…"></textarea><label style="font-size:13px"><input type="checkbox" id="clDia"> شيل التشكيل</label> <button class="iconbtn" id="clBtn">نظّف وانسخ</button><div id="clOut" style="font-size:13px;margin-top:6px"></div>'
+    +'<h4>82) عناوين وهاشتاجات محلية</h4><input id="htIn" style="width:100%" placeholder="موضوع الفيديو…"><button class="iconbtn" id="htBtn">ولّد وانسخ</button><div id="htOut" style="white-space:pre-wrap;font-size:13px;line-height:1.9;margin-top:6px"></div>';
+    closeBtn.parentNode.insertBefore(pane, closeBtn);
+  }
+  function $(id){return document.getElementById(id)}
+  function words(t){return (t||'').trim().split(/\s+/).filter(Boolean)}
+  if($('hkBtn'))$('hkBtn').onclick=function(){
+    var t=($('hkIn').value||'').trim(), o=$('hkOut'); if(!t){o.textContent='الصق السكريبت الأول.';return;}
+    var lines=t.split(/\n+/).map(function(x){return x.trim()}).filter(Boolean);
+    var first=words(lines[0]||'').length, last=lines[lines.length-1]||'';
+    var hasQ=/[؟?]/.test(last), hasTwist=/(لكن|فجأة|المفاجأة|اتضح|طلع|اكتشف)/.test(t);
+    var score=0; if(first<=8)score+=4; else if(first<=12)score+=2;
+    if(hasQ)score+=3; if(hasTwist)score+=3;
+    o.innerHTML='نتيجة الهوك: <b>'+score+'/10</b><br>أول سطر: '+first+' كلمة '+(first<=8?'✅ يشد في 3 ثوانٍ':'⚠️ قصّره لـ 8 كلمات أو أقل')+'<br>سؤال/لوب في النهاية: '+(hasQ?'✅':'⚠️ اختم بسؤال للتعليقات')+'<br>نقطة تحوّل (لكن/فجأة/اتضح): '+(hasTwist?'✅':'⚠️ ضيف تحوّل واضح في النص');
+  };
+  if($('shBtn'))$('shBtn').onclick=function(){
+    var lines=($('shIn').value||'').split(/\n+/).map(function(x){return x.trim()}).filter(Boolean), o=$('shOut');
+    if(!lines.length){o.textContent='الصق جمل السكريبت الأول.';return;}
+    var rows=lines.map(function(l,i){var d=Math.max(2,Math.min(8,words(l).length/2.4));return 'مشهد '+(i+1)+' | '+d.toFixed(1)+'ث | '+l;});
+    var total=lines.reduce(function(a,l){return a+Math.max(2,Math.min(8,words(l).length/2.4))},0);
+    var txt='شوت شيت — المدة الكلية '+total.toFixed(1)+' ثانية\n'+rows.join('\n');
+    var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'})); a.download='shot-sheet.txt'; a.click();
+    o.innerHTML='✅ '+lines.length+' مشهد · المدة الكلية <b>'+total.toFixed(1)+' ثانية</b> '+(total<=60?'✅ داخل الدقيقة':'⚠️ فوق الدقيقة — اختصر')+'<br>'+rows.join('<br>');
+  };
+  if($('clBtn'))$('clBtn').onclick=function(){
+    var t=($('clIn').value||''), o=$('clOut'); if(!t.trim()){o.textContent='الصق النص الأول.';return;}
+    var r=t.replace(/[ \t]+/g,' ').replace(/\s+([،.؟!؛:])/g,'$1').replace(/([،.؟!؛:])(?=\S)/g,'$1 ').replace(/\n{3,}/g,'\n\n').trim();
+    if($('clDia')&&$('clDia').checked)r=r.replace(/[\u064B-\u0652]/g,'');
+    $('clIn').value=r;
+    if(navigator.clipboard)navigator.clipboard.writeText(r);
+    o.textContent='✅ اتنظّف واتنسخ ('+words(r).length+' كلمة).';
+  };
+  if($('htBtn'))$('htBtn').onclick=function(){
+    var t=($('htIn').value||'').trim(), o=$('htOut'); if(!t){o.textContent='اكتب الموضوع الأول.';return;}
+    var titles=['اللي حصل في '+t+' محدش كان متوقعه',''+t+'… النهاية هتصدمك','قصة '+t+' في دقيقة واحدة','ليه '+t+'؟ الحقيقة الكاملة',''+t+' | حكاية مصرية أصلية'];
+    var tags=['#بطاطس','#حكايات','#قصص','#مصر','#شورتس','#يوتيوب','#حكاية','#قصة_قصيرة','#ترند','#اكسبلور','#'+t.replace(/\s+/g,'_'),'#حكايات_مصرية','#دراما','#تشويق','#نهاية_صادمة'];
+    var out='العناوين:\n'+titles.map(function(x,i){return (i+1)+'. '+x}).join('\n')+'\n\nالهاشتاجات:\n'+tags.join(' ');
+    o.textContent=out; if(navigator.clipboard)navigator.clipboard.writeText(out);
+  };
+  // 83) mobile UX: 16px inputs (no iOS zoom), 44px touch targets, safe-area composer, haptic on send
+  var st=document.createElement('style');
+  st.textContent='@media (max-width:820px){#input,input,textarea,select{font-size:16px!important}.chip,.iconbtn,.cbtn{min-height:44px}#composer{padding-bottom:calc(8px + env(safe-area-inset-bottom))}#chat{padding-bottom:8px}}';
+  document.head.appendChild(st);
+  var send=document.getElementById('send');
+  if(send)send.addEventListener('click',function(){if(navigator.vibrate)navigator.vibrate(12);});
+})();
