@@ -1,6 +1,7 @@
 import t from "crypto";
 import { geminiGenerate as _gem } from "./_gemini.js";
 import { GRANT_MARK, sanitizeName, nextVersionName, probeMp4, listStorage, putStorage, getStorageText, hubPost, pubUrl } from "./_grant.js";
+import { VAULT_MARK, WEBTASK_MARK, SKILLS_MARK, VAULT_FILE, validateVaultDoc, parsePageStructure, planSteps, isCredentialField, matchRecipes, makeRecipe, memReadJson, memWriteJson } from "./_vault.js";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
@@ -57,6 +58,111 @@ export default async function e(req,s){
   const i=[process.env.ACCESS_PIN,process.env.PIN_AMELIA,process.env.PIN_THIAGO].filter(Boolean);
   const c=[...["owner","amelia","thiago"].map(x=>t.createHmac("sha256",process.env.APP_SECRET||"zx").update("zx-role:"+x).digest("hex")),...i.map(x=>t.createHmac("sha256",process.env.APP_SECRET||"zx").update("zx-session:"+x).digest("hex"))].includes(r)?r:"__none__";
   if(!r||r!==c) return s.status(401).json({error:"غير مصرّح"});
+  // ---- ta-vault-v1 / ta-webtask-v1 / ta-skills-v1 (Teva order 2026-12-15 23:26 Cairo) ----
+  const _ownerTok = t.createHmac("sha256", process.env.APP_SECRET || "zx").update("zx-role:owner").digest("hex");
+  const _isOwner = r === _ownerTok;
+  const _b = req.body || {};
+  if ("vault_get" === o) {
+    try {
+      const txt = await getStorageText(VAULT_FILE, 300000);
+      if (!txt) return s.json({ ok: true, mark: VAULT_MARK, doc: null });
+      return s.json({ ok: true, mark: VAULT_MARK, doc: JSON.parse(txt) });
+    } catch (e) { return s.status(502).json({ error: "قراءة الخزنة فشلت" }); }
+  }
+  if ("vault_put" === o) {
+    if (!_isOwner) return s.status(403).json({ error: "الخزنة لصاحب التطبيق بس" });
+    const bad = validateVaultDoc(_b.doc);
+    if (bad) return s.status(400).json({ error: "بيانات خزنة غير صالحة (" + bad + ")" });
+    try {
+      const okPut = await putStorage(VAULT_FILE, JSON.stringify(_b.doc), "application/json");
+      if (!okPut) return s.status(502).json({ error: "حفظ الخزنة فشل" });
+      return s.json({ ok: true, mark: VAULT_MARK, entries: _b.doc.entries.length });
+    } catch (e) { return s.status(502).json({ error: "حفظ الخزنة فشل" }); }
+  }
+  if ("vault_enable_server" === o) {
+    // One-time copy of a decrypted value (decrypted in Teva's browser) into a
+    // Vercel env. Owner-only. The value is never logged or stored anywhere else.
+    if (!_isOwner) return s.status(403).json({ error: "تفعيل السيرفر لصاحب التطبيق بس" });
+    const envName = String(_b.envName || "");
+    const value = String(_b.value || "");
+    if (!/^[A-Z][A-Z0-9_]{2,60}$/.test(envName) || !value || value.length > 4000) return s.status(400).json({ error: "اسم متغير أو قيمة غير صالحة" });
+    if (!process.env.VERCEL_TOKEN || !process.env.VERCEL_PROJECT_ID) return s.status(503).json({ error: "Vercel مش مربوط على السيرفر" });
+    try {
+      const pid = process.env.VERCEL_PROJECT_ID;
+      const team = process.env.VERCEL_TEAM_ID ? "?teamId=" + process.env.VERCEL_TEAM_ID : "";
+      const list = await (await fetch("https://api.vercel.com/v9/projects/" + pid + "/env" + team, { headers: { Authorization: "Bearer " + process.env.VERCEL_TOKEN } })).json().catch(() => ({}));
+      const existing = (list.envs || []).find(x => x.key === envName);
+      let res;
+      if (existing) {
+        res = await fetch("https://api.vercel.com/v9/projects/" + pid + "/env/" + existing.id + team, { method: "PATCH", headers: { Authorization: "Bearer " + process.env.VERCEL_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ value, target: ["production"], type: "encrypted" }) });
+      } else {
+        res = await fetch("https://api.vercel.com/v10/projects/" + pid + "/env" + team, { method: "POST", headers: { Authorization: "Bearer " + process.env.VERCEL_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ key: envName, value, target: ["production"], type: "encrypted" }) });
+      }
+      if (!res.ok) return s.status(502).json({ error: "Vercel رفض (" + res.status + ")" });
+      return s.json({ ok: true, mark: VAULT_MARK, envName, note: "اتحفظ كمتغير مشفر على Vercel — بيشتغل مع أول نشر جاي" });
+    } catch (e) { return s.status(502).json({ error: "تفعيل السيرفر فشل" }); }
+  }
+  if ("webtask_read" === o) {
+    try {
+      const u = new URL(String(n || ""));
+      if ("https:" !== u.protocol) return s.status(400).json({ error: "روابط https بس" });
+      if (blockedHost(u.hostname.toLowerCase())) return s.status(400).json({ error: "الرابط ده مش مسموح" });
+      const res = await tfetch(u.toString(), { headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36", "Accept-Language": "ar,en;q=0.8" }, redirect: "follow" }, 10000);
+      const html = (await res.text()).slice(0, 400000);
+      const structure = parsePageStructure(html, u.toString());
+      const recipes = await memReadJson("recipes.json", []);
+      const matched = matchRecipes(recipes, String(_b.task || ""), u.toString());
+      return s.json({ ok: true, mark: WEBTASK_MARK, url: u.toString(), structure, plan: planSteps(structure, String(_b.task || "")), recipes: matched, skillsMark: SKILLS_MARK });
+    } catch (e) { return s.status(502).json({ error: "قراءة الصفحة فشلت: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("webtask_submit" === o) {
+    // Form submission ONLY on Teva's explicit «نفّذ» from the app (confirm flag),
+    // and NEVER with credential fields — those stay Teva's own browser steps.
+    if (_b.confirm !== "نفّذ") return s.status(400).json({ error: "لازم تأكيد «نفّذ» الأول" });
+    try {
+      const u = new URL(String(_b.formAction || ""));
+      if ("https:" !== u.protocol) return s.status(400).json({ error: "روابط https بس" });
+      if (blockedHost(u.hostname.toLowerCase())) return s.status(400).json({ error: "الرابط ده مش مسموح" });
+      const fields = (_b.fields && typeof _b.fields === "object") ? _b.fields : {};
+      for (const k of Object.keys(fields)) {
+        if (isCredentialField({ name: k, type: "" })) return s.status(400).json({ error: "حقل حساس («" + k + "») — ده بيتعمل في متصفحك إنت، مش هنا" });
+        if (String(fields[k]).length > 2000) return s.status(400).json({ error: "قيمة طويلة زيادة" });
+      }
+      const method = String(_b.method || "get").toLowerCase() === "post" ? "POST" : "GET";
+      let target = u.toString(), init = { method, headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36" }, redirect: "follow" };
+      if (method === "GET") { Object.keys(fields).forEach(k => u.searchParams.set(k, String(fields[k]))); target = u.toString(); }
+      else { init.headers["Content-Type"] = "application/x-www-form-urlencoded"; init.body = new URLSearchParams(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, String(v)]))).toString(); }
+      const res = await tfetch(target, init, 12000);
+      const html = (await res.text()).slice(0, 400000);
+      const structure = parsePageStructure(html, res.url || target);
+      return s.json({ ok: true, mark: WEBTASK_MARK, status: res.status, finalUrl: res.url || target, title: structure.title, text: structure.text.slice(0, 2000), forms: structure.forms.length });
+    } catch (e) { return s.status(502).json({ error: "الإرسال فشل: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("webtask_log" === o) {
+    try {
+      const log = await memReadJson("webtasks.json", []);
+      const entry = { at: new Date().toISOString(), url: String(_b.url || "").slice(0, 300), task: String(_b.task || "").slice(0, 300), result: String(_b.result || "").slice(0, 500), ok: !!_b.ok };
+      log.unshift(entry);
+      const okW = await memWriteJson("webtasks.json", log.slice(0, 200), "T_a webtask log");
+      return s.json({ ok: okW, mark: WEBTASK_MARK });
+    } catch (e) { return s.status(502).json({ error: "تسجيل المهمة فشل" }); }
+  }
+  if ("recipe_list" === o) {
+    const recipes = await memReadJson("recipes.json", []);
+    const log = await memReadJson("webtasks.json", []);
+    return s.json({ ok: true, mark: SKILLS_MARK, recipes, recentTasks: log.slice(0, 10) });
+  }
+  if ("recipe_save" === o) {
+    try {
+      const recipes = await memReadJson("recipes.json", []);
+      const incoming = makeRecipe(_b);
+      const dup = recipes.find(x => x.host && x.host === incoming.host && x.taskType === incoming.taskType);
+      if (dup) { dup.success = (dup.success || 1) + 1; dup.steps = incoming.steps; dup.pitfalls = incoming.pitfalls; dup.updatedAt = incoming.updatedAt; }
+      else recipes.unshift(incoming);
+      const okW = await memWriteJson("recipes.json", recipes.slice(0, 100), "T_a recipe save");
+      return s.json({ ok: okW, mark: SKILLS_MARK, recipe: dup || incoming, count: recipes.length });
+    } catch (e) { return s.status(502).json({ error: "حفظ المهارة فشل" }); }
+  }
   if("fetch_url"===o){
     try{
       const u=new URL(String(n||""));
