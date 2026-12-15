@@ -167,3 +167,76 @@ if($('scBtn'))$('scBtn').onclick=async()=>{const o=$('scOut');o.textContent='⏳
   var send=document.getElementById('send');
   if(send)send.addEventListener('click',function(){if(navigator.vibrate)navigator.vibrate(12);});
 })();
+
+// ===== 2026-12-15 hourly: items 84-87 =====
+(function(){
+  function $(id){return document.getElementById(id)}
+  function tok(){try{return localStorage.getItem("zx_token")||""}catch(e){return ""}}
+  function words(t){return (t||'').trim().split(/\s+/).filter(Boolean)}
+  // 87) morning-summary manual trigger + status, inside the server pane
+  var vp=$('vpNowBtn');
+  if(vp && !$('msBtn')){
+    var b=document.createElement('button'); b.className='iconbtn'; b.id='msBtn'; b.textContent='🌅 شغّل ملخص الصباح دلوقتي';
+    vp.parentNode.appendChild(b);
+    var st=document.createElement('p'); st.id='msOut'; st.style.cssText='color:var(--mut);font-size:13px';
+    st.textContent='ملخص الصباح بيتبعت لغرفة الفريق تلقائيًا 08:00 بتوقيت القاهرة (وفيه محاولة احتياطية 08:20 لو الأولى فشلت).';
+    vp.parentNode.parentNode.appendChild(st);
+    b.onclick=async function(){
+      b.disabled=true; b.textContent='بيولّد الملخص وبيبعته…';
+      try{
+        var r=await fetch('/api/cron?manual=1&force=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:tok(),manual:true,force:true})});
+        var d=await r.json().catch(function(){return{}});
+        if(d.posted){ st.textContent='✅ اتبعت ملخص الصباح لغرفة الفريق (رسالة رقم '+(d.id||'؟')+' · نموذج: '+(d.model||'')+' · '+d.msgs+' رسالة · '+d.openTasks+' مهمة مفتوحة).'; }
+        else if(d.skipped==='already-today'){ st.textContent='ℹ️ ملخص النهاردة اتبعت خلاص، فما اتبعتش تاني.'; }
+        else { st.textContent='⚠️ ما اتبعتش: '+(d.error||('حالة '+r.status))+'. جرّب تاني بعد شوية.'; }
+      }catch(e){ st.textContent='⚠️ مشكلة اتصال، جرّب تاني.'; }
+      b.disabled=false; b.textContent='🌅 شغّل ملخص الصباح دلوقتي';
+    };
+  }
+  // items 84-86 inside pro6 pane
+  var pane=$('ttab-pro6');
+  if(pane && !$('glBtn')){
+    var box=document.createElement('div');
+    box.innerHTML='<h4>84) حاسبة هدف المليون مشاهدة</h4>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap"><input id="glCur" type="number" placeholder="المشاهدات الحالية" style="flex:1;min-width:120px"><input id="glDays" type="number" placeholder="الأيام الباقية" style="flex:1;min-width:100px"><input id="glYday" type="number" placeholder="مشاهدات امبارح" style="flex:1;min-width:120px"></div>'
+    +'<button class="iconbtn" id="glBtn">احسب المطلوب يوميًا</button><div id="glOut" style="font-size:13px;line-height:1.9;margin-top:6px"></div>'
+    +'<h4>85) فاحص سطور الترجمة المحروقة</h4><textarea id="sb2In" rows="4" style="width:100%" placeholder="سطر ترجمة لكل سطر…"></textarea>'
+    +'<button class="iconbtn" id="sb2Btn">افحص السطور</button><div id="sb2Out" style="font-size:13px;line-height:1.9;margin-top:6px"></div>'
+    +'<h4>86) مقسّم سطور noura للتسجيل</h4><textarea id="nvIn" rows="4" style="width:100%" placeholder="الصق السكريبت كامل…"></textarea>'
+    +'<button class="iconbtn" id="nvBtn">قسّم سطور الصوت ونزّلها</button><div id="nvOut" style="font-size:13px;line-height:1.9;margin-top:6px"></div>';
+    pane.appendChild(box);
+  }
+  if($('glBtn'))$('glBtn').onclick=function(){
+    var cur=parseFloat($('glCur').value)||0, days=parseFloat($('glDays').value)||0, yd=parseFloat($('glYday').value)||0, o=$('glOut');
+    if(days<=0){o.textContent='اكتب الأيام الباقية (أكبر من صفر).';return;}
+    var target=1000000, rem=Math.max(0,target-cur), perDay=rem/days, perHour=perDay/24;
+    var verdict = yd>=perDay ? '✅ إيقاع امبارح يكفي لو استمر' : (yd>0 ? '⚠️ إيقاع امبارح أقل من المطلوب — محتاج '+(perDay/Math.max(yd,1)).toFixed(1)+'×' : 'ℹ️ اكتب مشاهدات امبارح عشان أقارن الإيقاع');
+    o.innerHTML='الباقي: <b>'+rem.toLocaleString('en-US')+'</b> مشاهدة في '+days+' يوم<br>المطلوب: <b>'+Math.ceil(perDay).toLocaleString('en-US')+'</b> مشاهدة/يوم · ≈'+Math.ceil(perHour).toLocaleString('en-US')+'/ساعة<br>'+verdict;
+  };
+  if($('sb2Btn'))$('sb2Btn').onclick=function(){
+    var lines=($('sb2In').value||'').split(/\n+/).map(function(x){return x.trim()}).filter(Boolean), o=$('sb2Out');
+    if(!lines.length){o.textContent='الصق سطور الترجمة الأول.';return;}
+    var bad=0, rows=lines.map(function(l,i){
+      var chars=l.length, sec=Math.max(1.2, words(l).length/2.4), cps=chars/sec;
+      var flag = chars>42 ? '⚠️ طويل ('+chars+' حرف، الحد 42)' : (cps>20 ? '⚠️ سريع القراءة ('+cps.toFixed(0)+' حرف/ث)' : '✅');
+      if(flag!=='✅')bad++;
+      return 'سطر '+(i+1)+': '+flag+' — '+l;
+    });
+    o.innerHTML='النتيجة: <b>'+(lines.length-bad)+'/'+lines.length+'</b> سطر سليم'+(bad?' · '+bad+' محتاج تقصير':' ✅ كلها سليمة')+'<br>'+rows.join('<br>');
+  };
+  if($('nvBtn'))$('nvBtn').onclick=function(){
+    var t=($('nvIn').value||'').trim(), o=$('nvOut');
+    if(!t){o.textContent='الصق السكريبت الأول.';return;}
+    var parts=t.replace(/\s+/g,' ').match(/[^.!؟?…\n]+[.!؟?…]?/g)||[];
+    var lines=[];
+    parts.forEach(function(p){ p=p.trim(); if(!p)return;
+      while(p.length>90){ var cut=p.lastIndexOf(' ',90); if(cut<30)cut=90; lines.push(p.slice(0,cut).trim()); p=p.slice(cut).trim(); }
+      if(p)lines.push(p);
+    });
+    var totalSec=lines.reduce(function(a,l){return a+Math.max(1.2,words(l).length/2.4)},0);
+    var txt=lines.map(function(l,i){return (i+1)+'. ('+l.length+' حرف) '+l}).join('\n');
+    var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'})); a.download='noura-lines.txt'; a.click();
+    if(navigator.clipboard)navigator.clipboard.writeText(txt);
+    o.innerHTML='✅ <b>'+lines.length+' سطر صوت</b> · مدة متوقعة ≈'+totalSec.toFixed(1)+' ثانية '+(totalSec<=60?'✅ داخل الدقيقة':'⚠️ فوق الدقيقة — اختصر')+' · اتنسخت واتنزّلت noura-lines.txt<br>'+lines.map(function(l,i){return (i+1)+'. '+l}).join('<br>');
+  };
+})();

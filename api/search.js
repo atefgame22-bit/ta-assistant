@@ -48,10 +48,16 @@ export default async function e(req,s){
       tfetch("https://api.duckduckgo.com/?q="+encodeURIComponent(q)+"&format=json&no_html=1&skip_disambig=1",{headers:{"User-Agent":"T_a/1.0"}},6000).then(x=>x.json()).catch(()=>({})),
       tfetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(q),{headers:{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36","Accept-Language":"ar,en;q=0.8"}},7000).then(x=>x.text()).catch(()=>"")
     ]);
+    let wikiData=wiki, wikiLang=lang;
+    if(!((wikiData&&wikiData[1])||[]).length){
+      const alt=lang==="ar"?"en":"ar";
+      const w2=await tfetch(`https://${alt}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=5&format=json`,{headers:{"User-Agent":"T_a/1.0"}},5000).then(x=>x.json()).catch(()=>[]);
+      if(((w2&&w2[1])||[]).length){wikiData=w2;wikiLang=alt;}
+    }
     const out=[],seen=new Set();
     const push=(title,url,snippet,source)=>{const k=(url||title||"").toLowerCase();if(!title||seen.has(k))return;seen.add(k);out.push({title:String(title).slice(0,160),url:url||"",snippet:strip(snippet).slice(0,320),source})};
     if(ddg&&ddg.AbstractText) push(ddg.Heading||q,ddg.AbstractURL||"",ddg.AbstractText,"DuckDuckGo");
-    const titles=(wiki&&wiki[1])||[],snips=(wiki&&wiki[2])||[],urls=(wiki&&wiki[3])||[];
+    const titles=(wikiData&&wikiData[1])||[],snips=(wikiData&&wikiData[2])||[],urls=(wikiData&&wikiData[3])||[];
     for(let k=0;k<titles.length;k++) push(titles[k],urls[k]||"",snips[k],"Wikipedia");
     if(ddgHtml){
       const blocks=ddgHtml.split(/result__body/).slice(1,9);
@@ -70,10 +76,12 @@ export default async function e(req,s){
     const score=r=>{const hay=(r.title+" "+r.snippet).toLowerCase();return terms.reduce((acc,w)=>acc+(hay.includes(w)?1:0),0)+(r.source==="Wikipedia"?0.5:0)+(r.source==="DuckDuckGo"?1:0)};
     out.sort((x,y)=>score(y)-score(x));
     if(titles[0]){
-      const sum=await tfetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titles[0])}`,{headers:{"User-Agent":"T_a/1.0"}},5000).then(x=>x.json()).catch(()=>({}));
+      const sum=await tfetch(`https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titles[0])}`,{headers:{"User-Agent":"T_a/1.0"}},5000).then(x=>x.json()).catch(()=>({}));
       const hit=out.find(x=>x.title===titles[0]);
       if(hit&&sum&&sum.extract) hit.snippet=strip(sum.extract).slice(0,500);
     }
-    return s.json({ok:true,results:out.slice(0,8),count:out.length});
+    const sliced=out.slice(0,8);
+    const sources={}; sliced.forEach(r=>{sources[r.source]=(sources[r.source]||0)+1});
+    return s.json({ok:true,results:sliced,count:out.length,sources,wikiLang});
   }catch(err){return s.status(500).json({error:String(err.message||err)})}
 }
