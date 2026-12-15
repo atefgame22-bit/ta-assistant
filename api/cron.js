@@ -201,6 +201,21 @@ export default async function handler(req, res) {
           state.weeklyDay = today; await memWriteJson("automation-state.json", state, "T_a weekly state");
         }
       } catch {}
+      // Scheduled OSV vulnerability scan (ta-vulnsched-v1, Teva «افتحي» 2026-12-16):
+      // daily, deduped by state.vulnDay; Hub alert only on NEW critical/high.
+      try {
+        if (state.vulnDay !== today) {
+          const { osvScanAndStore, secLog } = await import("./_perms.js");
+          const scan = await osvScanAndStore();
+          if (scan.ok) {
+            await secLog("vuln_scan", "فحص OSV مجدول: " + scan.total + " ثغرة (حرجة " + scan.severity.critical + "، عالية " + scan.severity.high + ")");
+            if (scan.fresh && scan.fresh.length) {
+              await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🛡️ فحص الثغرات المجدول: " + scan.fresh.length + " ثغرة حرجة/عالية جديدة في تبعيات T_a:\n" + scan.fresh.map(v => "• " + v.pkg + " — " + v.id).join("\n") + "\nالتفاصيل في لوحة «سجلات النشر والأذونات»." }) }, 8000).catch(() => {});
+            }
+          }
+          state.vulnDay = today; await memWriteJson("automation-state.json", state, "T_a vuln scan day");
+        }
+      } catch {}
       const parts = cairoParts(Date.now());
 // CRM follow-up reminders (ta-crm-v1)
   try {

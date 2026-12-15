@@ -7,6 +7,7 @@ import { TRANSLATE_FALLBACK_MARK, CONTENT_MGR_MARK, AUTOMATION_MARK, SCRIPTS_MAR
 import { SENTIMENT_MARK, ERRORLOG_MARK, SEO_MARK, GA4_MARK, STORIES_MARK, ERRORS_FILE, splitComments, sentimentPrompt, parseSentiment, extractComments, findContinuation, appendErrors, seoPrompt, parseSeo, validGa4Id, ga4Snippet, normalizeStory, searchStories, retentionSummary, retentionPrompt, normalizeAbTest, signShare, verifyShare, thumbSeoPrompt, parseThumbSeo, trackAggregate, analyticsSummary, normalizeSubscriber, vapidGenerate, vapidJwt, encryptPushPayload, sendMailSmtp} from "./_extras2.js";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
+import { CICD_MARK, SLACK_MARK, PIPEWRITE_MARK, VULNSCHED_MARK, GH_OWNER, GH_REPO, SLACK_FILE, VULN_STATE_FILE, mapRuns, tailLines, scrubLog, validSlackWebhook, encSecret, decSecret, slackSend, secLog, validStage, applyStage, applyHold, applyRelease, osvScanAndStore } from "./_perms.js";
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
 const _cache=new Map();
 function cacheGet(k){const v=_cache.get(k);if(!v)return null;if(Date.now()-v.t>300000){_cache.delete(k);return null}return v.d}
@@ -466,10 +467,10 @@ export default async function e(req,s){
     try {
       let stories = await _readStories();
       if (_b.deleteId) stories = stories.filter(x => x.id !== _b.deleteId);
-      else { const st = normalizeStory(_b.story); if (!st) return s.status(400).json({ error: "العنوان مطلوب" }); const i = stories.findIndex(x => x.id === st.id); const wasPublished = i >= 0 && stories[i].status === "published"; const prevStatus = i >= 0 ? stories[i].status : null; if (i >= 0) stories[i] = st; else stories.unshift(st); if (prevStatus && prevStatus !== st.status && st.status !== "published") { await hubPost("🔄 مرحلة جديدة: «" + st.title + "» — " + prevStatus + " ← " + st.status).catch(() => {}); try { if (process.env.TELEGRAM_BOT_TOKEN) { const cfg = await memReadJson("telegram.json", {}); if (cfg.channelId) await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cfg.channelId, text: "🔄 «" + st.title + "» وصلت مرحلة: " + st.status }) }, 8000); } } catch (e) {} }
+      else { const st = normalizeStory(_b.story); if (!st) return s.status(400).json({ error: "العنوان مطلوب" }); const i = stories.findIndex(x => x.id === st.id); const wasPublished = i >= 0 && stories[i].status === "published"; const prevStatus = i >= 0 ? stories[i].status : null; if (i >= 0) stories[i] = st; else stories.unshift(st); if (prevStatus && prevStatus !== st.status && st.status !== "published") { await hubPost("🔄 مرحلة جديدة: «" + st.title + "» — " + prevStatus + " ← " + st.status).catch(() => {}); await slackSend("🔄 «" + st.title + "» وصلت مرحلة: " + st.status).catch(() => {}); try { if (process.env.TELEGRAM_BOT_TOKEN) { const cfg = await memReadJson("telegram.json", {}); if (cfg.channelId) await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cfg.channelId, text: "🔄 «" + st.title + "» وصلت مرحلة: " + st.status }) }, 8000); } } catch (e) {} }
         if (st.status === "published" && !wasPublished) {
           const linkTxt = [st.links.youtube, st.links.tiktok, st.links.facebook].filter(Boolean).join("\n");
-          await hubPost("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")); try { const _esc = v => String(v || "").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])); const _items = stories.filter(x => x.status === "published").map(x => "<item><title>" + _esc(x.title) + "</title><link>" + _esc(x.links && x.links.youtube || "") + "</link><guid>" + _esc(x.id) + "</guid><pubDate>" + new Date(x.updatedAt || Date.now()).toUTCString() + "</pubDate></item>").join(""); await _putUpsert("feed.xml", '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>بطاطس | حكايات</title><link>https://zx-assistant-thigo3.vercel.app</link><description>قصص بطاطس المنشورة</description>' + _items + "</channel></rss>", "application/rss+xml"); } catch (e) {} try { if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) { const _ps = await memReadJson("push_subs.json", { subs: [] }); const _payload = JSON.stringify({ title: "قصة جديدة من بطاطس", body: st.title, url: st.links.youtube || "" }); for (const _sub of (_ps.subs || []).slice(0, 100)) { try { const _jwt = vapidJwt(_sub.endpoint, "mailto:" + (process.env.GMAIL_USER || "ta@batatas.local"), process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY); const _enc = encryptPushPayload(_payload, _sub.keys.p256dh, _sub.keys.auth); await fetch(_sub.endpoint, { method: "POST", headers: { Authorization: "vapid t=" + _jwt + ", k=" + process.env.VAPID_PUBLIC_KEY, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400" }, body: _enc }); } catch (e) {} } } } catch (e) {}
+          await hubPost("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")); await slackSend("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")).catch(() => {}); try { const _esc = v => String(v || "").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])); const _items = stories.filter(x => x.status === "published").map(x => "<item><title>" + _esc(x.title) + "</title><link>" + _esc(x.links && x.links.youtube || "") + "</link><guid>" + _esc(x.id) + "</guid><pubDate>" + new Date(x.updatedAt || Date.now()).toUTCString() + "</pubDate></item>").join(""); await _putUpsert("feed.xml", '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>بطاطس | حكايات</title><link>https://zx-assistant-thigo3.vercel.app</link><description>قصص بطاطس المنشورة</description>' + _items + "</channel></rss>", "application/rss+xml"); } catch (e) {} try { if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) { const _ps = await memReadJson("push_subs.json", { subs: [] }); const _payload = JSON.stringify({ title: "قصة جديدة من بطاطس", body: st.title, url: st.links.youtube || "" }); for (const _sub of (_ps.subs || []).slice(0, 100)) { try { const _jwt = vapidJwt(_sub.endpoint, "mailto:" + (process.env.GMAIL_USER || "ta@batatas.local"), process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY); const _enc = encryptPushPayload(_payload, _sub.keys.p256dh, _sub.keys.auth); await fetch(_sub.endpoint, { method: "POST", headers: { Authorization: "vapid t=" + _jwt + ", k=" + process.env.VAPID_PUBLIC_KEY, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400" }, body: _enc }); } catch (e) {} } } } catch (e) {}
           try {
             if (process.env.TELEGRAM_BOT_TOKEN) {
               const cfg = await memReadJson("telegram.json", {});
@@ -564,6 +565,86 @@ if ("vuln_scan" === o) { try { const pkg = await fetch("https://raw.githubuserco
 if ("login_log" === o) { const log = await memReadJson("login_log.json", []); return s.json({ ok: true, mark: "ta-loginsec-v1", log: log.slice(0, 50) }); }
 if ("security_gate" === o) { try { const tree = await fetch("https://api.github.com/repos/atefgame22-bit/ta-assistant/git/trees/main?recursive=1", { headers: { "User-Agent": "ta-assistant" } }).then(x => x.json()).catch(() => ({})); const files = (tree.tree || []).filter(f => f.type === "blob" && /\.(js|html|json|md)$/.test(f.path) && f.size < 300000).slice(0, 60); const secretPats = [[/sk-[a-zA-Z0-9]{20,}/, "مفتاح API محتمل"], [/ghp_[a-zA-Z0-9]{20,}/, "توكن GitHub"], [/github_pat_[a-zA-Z0-9_]{20,}/, "توكن GitHub"], [/AKIA[A-Z0-9]{16}/, "مفتاح AWS"], [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "مفتاح خاص"], [/sb_secret_[a-zA-Z0-9]+/, "مفتاح Supabase سري"], [/xox[baprs]-[a-zA-Z0-9-]+/, "توكن Slack"]]; const dangerPats = [[/\beval\s*\(/, "eval"], [/\.innerHTML\s*=\s*[^"']*\+/, "innerHTML بمتغيرات"], [/document\.write\s*\(/, "document.write"]]; const findings = []; for (const f of files) { const txt = await fetch("https://raw.githubusercontent.com/atefgame22-bit/ta-assistant/main/" + f.path).then(x => x.text()).catch(() => ""); if (!txt) continue; for (const [re, label] of secretPats) if (re.test(txt)) findings.push({ file: f.path, severity: "critical", issue: label }); for (const [re, label] of dangerPats) if (re.test(txt)) findings.push({ file: f.path, severity: "warning", issue: label }); } const critical = findings.filter(f => f.severity === "critical").length; const pass = critical === 0; try { const _sev = await memReadJson("security_events.json", []); _sev.unshift({ at: new Date().toISOString(), kind: "deploy_gate", detail: pass ? "عدّت" : critical + " حرجة" }); await memWriteJson("security_events.json", _sev.slice(0, 200)); } catch (e) {} if (!pass) await hubPost("🛑 بوابة الأمان: " + critical + " نتيجة حرجة — النشر متوقف لحد الإصلاح:\n" + findings.filter(f => f.severity === "critical").map(f => "• " + f.file + ": " + f.issue).join("\n")).catch(() => {}); return s.json({ ok: true, mark: "ta-secgate-v1", pass, critical, warnings: findings.length - critical, findings: findings.slice(0, 30), note: pass ? "البوابة عدّت — مفيش أسرار في الملفات" : "النشر متوقف: صلّح النتائج الحرجة الأول" }); } catch (e) { return s.status(502).json({ error: "بوابة الأمان فشلت" }); } }
 if ("security_log" === o) { const logins = await memReadJson("login_log.json", []); const events = await memReadJson("security_events.json", []); const timeline = logins.map(x => ({ at: x.at, kind: x.ok ? "login_ok" : "login_fail", detail: "محاولة دخول " + (x.ok ? "ناجحة" : "فاشلة") })).concat(events.map(x => ({ at: x.at, kind: x.kind, detail: x.detail }))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)); const filter = String(req.body.filter || ""); return s.json({ ok: true, mark: "ta-seclog-v1", timeline: (filter ? timeline.filter(x => x.kind === filter) : timeline).slice(0, 100) }); }
+// ---- opened permissions 2026-12-16 (Teva: «افتحي»): CI/CD logs, Slack, pipeline writes, OSV schedule ----
+const _ghApi = async (path, asText) => {
+  const tok = process.env.GITHUB_TOKEN;
+  const r = await tfetch("https://api.github.com" + path, { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "User-Agent": "T_a" } }, 15000);
+  if (asText) return { ok: r.ok, status: r.status, text: await r.text().catch(() => "") };
+  return { ok: r.ok, status: r.status, d: await r.json().catch(() => ({})) };
+};
+if ("cicd_runs" === o) {
+  if (!process.env.GITHUB_TOKEN) return s.status(400).json({ error: "GITHUB_TOKEN غير مضبوط بعد" });
+  const r = await _ghApi("/repos/" + GH_OWNER + "/" + GH_REPO + "/actions/runs?per_page=10");
+  if (!r.ok) return s.status(502).json({ error: "GitHub ما ردش (" + r.status + ")" });
+  return s.json({ ok: true, mark: CICD_MARK, runs: mapRuns(r.d) });
+}
+if ("cicd_log" === o) {
+  if (!process.env.GITHUB_TOKEN) return s.status(400).json({ error: "GITHUB_TOKEN غير مضبوط بعد" });
+  const runId = String(req.body.runId || "").replace(/[^0-9]/g, "");
+  if (!runId) return s.status(400).json({ error: "رقم التشغيل مطلوب" });
+  const jobs = await _ghApi("/repos/" + GH_OWNER + "/" + GH_REPO + "/actions/runs/" + runId + "/jobs");
+  const job = jobs.d && jobs.d.jobs && jobs.d.jobs[0];
+  if (!job) return s.json({ ok: true, mark: CICD_MARK, log: "مفيش مهام مسجلة للتشغيل ده لسه" });
+  const lg = await _ghApi("/repos/" + GH_OWNER + "/" + GH_REPO + "/actions/jobs/" + job.id + "/logs", true);
+  return s.json({ ok: true, mark: CICD_MARK, job: job.name, conclusion: job.conclusion || job.status, log: scrubLog(tailLines(lg.text, 120)) });
+}
+if ("slack_settings" === o) {
+  if (req.body.clear) {
+    if (!_isOwner) return s.status(403).json({ error: "لصاحب التطبيق بس" });
+    await memWriteJson(SLACK_FILE, {}, "T_a slack cleared");
+    await secLog("slack_settings", "اتمسح رابط Slack");
+    return s.json({ ok: true, mark: SLACK_MARK, configured: false });
+  }
+  if (req.body.url) {
+    if (!_isOwner) return s.status(403).json({ error: "لصاحب التطبيق بس" });
+    const url = String(req.body.url).trim();
+    if (!validSlackWebhook(url)) return s.status(400).json({ error: "رابط Slack شكله https://hooks.slack.com/services/..." });
+    await memWriteJson(SLACK_FILE, { enc: encSecret(url), at: new Date().toISOString() }, "T_a slack webhook");
+    await secLog("slack_settings", "اتحفظ رابط Slack مشفر");
+    return s.json({ ok: true, mark: SLACK_MARK, configured: true, note: "اتحفظ مشفر على السيرفر — مش هيظهر تاني" });
+  }
+  const doc = await memReadJson(SLACK_FILE, {});
+  return s.json({ ok: true, mark: SLACK_MARK, configured: !!(doc && doc.enc), at: (doc && doc.at) || null });
+}
+if ("slack_test" === o) {
+  const r = await slackSend("✅ اختبار T_a — إشعارات بطاطس وصلت Slack بنجاح.");
+  await secLog("slack_test", r.ok ? "نجح" : "فشل " + (r.status || r.error || ""));
+  if (r.skipped) return s.json({ ok: false, mark: SLACK_MARK, error: "رابط Slack مش محفوظ لسه — الصقه في الإعدادات الأول" });
+  return s.json({ ok: r.ok, mark: SLACK_MARK, status: r.status || 0, error: r.error || null });
+}
+if ("pipeline_write" === o) {
+  try {
+    const op = String(req.body.op || "");
+    if (op === "story_stage") {
+      const stories = await _readStories();
+      const r = applyStage(stories, String(req.body.id || ""), String(req.body.stage || ""));
+      if (!r.ok) return s.status(400).json({ error: r.error });
+      await _putUpsert("stories.json", JSON.stringify(stories.slice(0, 200), null, 2));
+      await secLog("pipeline_write", "مرحلة «" + r.story.title + "»: " + r.prev + " ← " + r.story.status);
+      await slackSend("🔄 «" + r.story.title + "» وصلت مرحلة: " + r.story.status).catch(() => {});
+      return s.json({ ok: true, mark: PIPEWRITE_MARK, story: r.story });
+    }
+    if (op === "hold_add" || op === "hold_release") {
+      const queue = await memReadJson("publish-queue.json", []);
+      const r = op === "hold_add" ? applyHold(queue, String(req.body.itemId || ""), req.body.holdHours) : applyRelease(queue, String(req.body.itemId || ""), req.body.releasedBy);
+      if (!r.ok) return s.status(400).json({ error: r.error });
+      await memWriteJson("publish-queue.json", queue.slice(0, 50), "T_a pipeline hold write");
+      await secLog("pipeline_write", (op === "hold_add" ? "تعليق قبل النشر: " : "إفراج (" + r.item.releasedBy + "): ") + r.item.title);
+      return s.json({ ok: true, mark: PIPEWRITE_MARK, item: r.item });
+    }
+    return s.status(400).json({ error: "عملية كتابة غير معروفة" });
+  } catch (e) { return s.status(502).json({ error: "كتابة خط الإنتاج فشلت" }); }
+}
+if ("vuln_state" === o) {
+  const st = await memReadJson(VULN_STATE_FILE, {});
+  return s.json({ ok: true, mark: VULNSCHED_MARK, state: st, note: "فحص OSV مجدول يوميًا — تنبيه غرفة عند ثغرة حرجة أو عالية جديدة" });
+}
+if ("vuln_scan_now" === o) {
+  const r = await osvScanAndStore();
+  await secLog("vuln_scan", r.ok ? ("فحص OSV: " + r.total + " ثغرة") : "فحص OSV فشل");
+  if (r.ok && r.fresh && r.fresh.length) await hubPost("🛡️ فحص الثغرات: " + r.fresh.length + " ثغرة حرجة/عالية جديدة:\n" + r.fresh.map(v => "• " + v.pkg + " — " + v.id).join("\n")).catch(() => {});
+  return s.json({ ok: r.ok, mark: VULNSCHED_MARK, total: r.total || 0, severity: r.severity || null, vulns: r.vulns || [], fresh: (r.fresh || []).length, error: r.error || null });
+}
 if ("notifications" === o) {
     try {
       const recent = await hubRecent(120);

@@ -1,0 +1,188 @@
+// ta-cicd-v1 + ta-slack-v1 + ta-pipewrite-v1 + ta-vulnsched-v1
+// (Teva 2026-12-16 00:14 Cairo: «افتحي» — open the T_a-requested permissions.)
+// Underscore file: no extra Vercel function.
+// Scope: read-only CI/CD logs, Slack webhook notifications (URL pasted by Teva
+// in settings, stored AES-GCM encrypted server-side), scoped pipeline writes
+// through server actions only, scheduled OSV scan. Nessus stays out (paid).
+// No keys in files/Hub/chat; publishing gates unchanged.
+
+import crypto from "crypto";
+import { memReadJson, memWriteJson } from "./_vault.js";
+
+export const CICD_MARK = "ta-cicd-v1";
+export const SLACK_MARK = "ta-slack-v1";
+export const PIPEWRITE_MARK = "ta-pipewrite-v1";
+export const VULNSCHED_MARK = "ta-vulnsched-v1";
+
+export const GH_OWNER = "atefgame22-bit";
+export const GH_REPO = "ta-assistant";
+export const SLACK_FILE = "slack.json";
+export const VULN_STATE_FILE = "vuln_state.json";
+
+// ---------- pure: CI/CD runs mapping ----------
+export function mapRuns(json) {
+  const runs = (json && json.workflow_runs) || [];
+  return runs.slice(0, 10).map(r => ({
+    id: r.id,
+    name: String(r.name || "").slice(0, 80),
+    status: String(r.status || ""),
+    conclusion: String(r.conclusion || ""),
+    branch: String(r.head_branch || "").slice(0, 60),
+    sha: String(r.head_sha || "").slice(0, 7),
+    commit: String((r.head_commit && r.head_commit.message) || "").split("\n")[0].slice(0, 120),
+    at: String(r.created_at || ""),
+    url: String(r.html_url || ""),
+  }));
+}
+export function tailLines(text, n) {
+  const lines = String(text || "").split(/\r?\n/);
+  return lines.slice(-(n || 120)).join("\n").slice(-12000);
+}
+// Defensive scrub: GitHub already masks secrets in logs; never relay token shapes.
+export function scrubLog(text) {
+  return String(text || "")
+    .replace(/gh[pousr]_[A-Za-z0-9]{20,}/g, "***")
+    .replace(/github_pat_[A-Za-z0-9_]{20,}/g, "***")
+    .replace(/Bearer\s+[A-Za-z0-9._-]{16,}/g, "Bearer ***")
+    .replace(/sb_(publishable|secret)_[A-Za-z0-9_-]{10,}/g, "***");
+}
+
+// ---------- pure: Slack webhook ----------
+export function validSlackWebhook(url) {
+  const u = String(url || "").trim();
+  return /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+$/.test(u) && u.length <= 300;
+}
+function slackKey() {
+  return crypto.createHash("sha256").update(String(process.env.APP_SECRET || "zx") + ":slack-webhook").digest();
+}
+export function encSecret(plain) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv("aes-256-gcm", slackKey(), iv);
+  const data = Buffer.concat([c.update(String(plain), "utf8"), c.final()]);
+  return { iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") };
+}
+export function decSecret(enc) {
+  try {
+    const d = crypto.createDecipheriv("aes-256-gcm", slackKey(), Buffer.from(enc.iv, "base64"));
+    d.setAuthTag(Buffer.from(enc.tag, "base64"));
+    return Buffer.concat([d.update(Buffer.from(enc.data, "base64")), d.final()]).toString("utf8");
+  } catch { return ""; }
+}
+export async function slackConfigured() {
+  const doc = await memReadJson(SLACK_FILE, {});
+  return !!(doc && doc.enc && doc.enc.data);
+}
+export async function slackSend(text, fetchFn) {
+  const doc = await memReadJson(SLACK_FILE, {});
+  if (!doc || !doc.enc) return { ok: false, skipped: true };
+  const url = decSecret(doc.enc);
+  if (!validSlackWebhook(url)) return { ok: false, error: "رابط Slack المحفوظ غير صالح" };
+  const f = fetchFn || fetch;
+  try {
+    const r = await f(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: String(text || "").slice(0, 3000) }),
+      signal: AbortSignal.timeout(8000),
+    });
+    return { ok: r.ok, status: r.status };
+  } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 80) }; }
+}
+
+// ---------- security log (every opened-permission write lands here) ----------
+export async function secLog(kind, detail) {
+  try {
+    const ev = await memReadJson("security_events.json", []);
+    const arr = Array.isArray(ev) ? ev : [];
+    arr.unshift({ at: new Date().toISOString(), kind: String(kind).slice(0, 40), detail: String(detail || "").slice(0, 300) });
+    await memWriteJson("security_events.json", arr.slice(0, 200), "T_a security event");
+    return true;
+  } catch { return false; }
+}
+
+// ---------- pure: pipeline scoped writes ----------
+export const STORY_STAGES = ["idea", "script", "voice", "frames", "motion", "assembly", "review", "ready", "published"];
+export function validStage(s) { return STORY_STAGES.includes(String(s || "")); }
+export function applyStage(stories, id, stage) {
+  const st = (stories || []).find(x => x.id === id);
+  if (!st) return { ok: false, error: "القصة مش موجودة" };
+  if (!validStage(stage)) return { ok: false, error: "مرحلة غير معروفة" };
+  // Publishing stays behind the gates: the pipeline may never set "published".
+  if (stage === "published") return { ok: false, error: "النشر ببواباته (9+ وكلمة تيفا) — خط الإنتاج ما بينشرش" };
+  const prev = st.status;
+  st.status = stage;
+  st.updatedAt = new Date().toISOString();
+  return { ok: true, prev, story: st };
+}
+export function applyHold(queue, itemId, hours) {
+  const q = (queue || []).find(x => x.id === itemId);
+  if (!q) return { ok: false, error: "العنصر مش موجود في قائمة النشر" };
+  q.status = "hold";
+  q.holdUntil = new Date(Date.now() + Math.max(1, Math.min(72, +hours || 2)) * 3600000).toISOString();
+  q.holdChecklist = ["قياس أميليا 9+", "فحص أمان المحتوى", "كلمة تيفا"];
+  return { ok: true, item: q };
+}
+export function applyRelease(queue, itemId, releasedBy) {
+  if (!String(releasedBy || "").trim()) return { ok: false, error: "الإفراج محتاج اسم المفرج — مفيش إفراج تلقائي" };
+  const q = (queue || []).find(x => x.id === itemId);
+  if (!q) return { ok: false, error: "العنصر مش موجود في قائمة النشر" };
+  q.status = "queued";
+  q.releasedBy = String(releasedBy).slice(0, 40);
+  q.releasedAt = new Date().toISOString();
+  return { ok: true, item: q };
+}
+
+// ---------- OSV scan (shared by panel action + scheduled cron) ----------
+export function osvQueries(deps) {
+  return Object.keys(deps || {}).map(n => ({
+    package: { name: n, ecosystem: "npm" },
+    version: String(deps[n]).replace(/^[^0-9]*/, ""),
+  }));
+}
+export function osvSummarize(results, names) {
+  const vulns = [];
+  (results || []).forEach((res, i) => {
+    (res.vulns || []).forEach(v => vulns.push({ pkg: names[i], id: v.id, severity: (v.severity && v.severity[0] && v.severity[0].score) || "unknown" }));
+  });
+  const sev = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
+  vulns.forEach(v => {
+    const s2 = String(v.severity).toLowerCase();
+    if (s2.includes("critical") || parseFloat(s2) >= 9) sev.critical++;
+    else if (s2.includes("high") || parseFloat(s2) >= 7) sev.high++;
+    else if (s2.includes("medium") || parseFloat(s2) >= 4) sev.medium++;
+    else if (s2.includes("low")) sev.low++;
+    else sev.unknown++;
+  });
+  return { total: vulns.length, severity: sev, vulns: vulns.slice(0, 20), ids: vulns.map(v => v.id) };
+}
+export function newSevere(prevIds, vulns) {
+  const prev = new Set(prevIds || []);
+  return (vulns || []).filter(v => {
+    if (prev.has(v.id)) return false;
+    const s2 = String(v.severity).toLowerCase();
+    return s2.includes("critical") || s2.includes("high") || parseFloat(s2) >= 7;
+  });
+}
+export async function runOsvScan(fetchFn) {
+  const f = fetchFn || fetch;
+  const pkg = await f("https://raw.githubusercontent.com/" + GH_OWNER + "/" + GH_REPO + "/main/package.json").then(x => x.json()).catch(() => null);
+  const deps = Object.assign({}, (pkg && pkg.dependencies) || {}, (pkg && pkg.devDependencies) || {});
+  const names = Object.keys(deps);
+  if (!names.length) return { ok: true, total: 0, severity: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 }, vulns: [], ids: [], note: "مفيش تبعيات npm" };
+  const r = await f("https://api.osv.dev/v1/querybatch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ queries: osvQueries(deps) }),
+    signal: AbortSignal.timeout(15000),
+  }).then(x => x.json()).catch(() => null);
+  if (!r) return { ok: false, error: "OSV ما ردش" };
+  return { ok: true, ...osvSummarize(r.results || [], names) };
+}
+export async function osvScanAndStore(fetchFn) {
+  const prev = await memReadJson(VULN_STATE_FILE, {});
+  const scan = await runOsvScan(fetchFn);
+  if (!scan.ok) return { ...scan, fresh: [] };
+  const fresh = newSevere(prev.ids || [], scan.vulns);
+  await memWriteJson(VULN_STATE_FILE, { at: new Date().toISOString(), total: scan.total, severity: scan.severity, ids: scan.ids, vulns: scan.vulns }, "T_a OSV scan state");
+  return { ...scan, fresh, prevAt: prev.at || null };
+}
