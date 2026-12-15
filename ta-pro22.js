@@ -77,12 +77,25 @@
     gm.appendChild(chk); gm.appendChild(el('span', null, 'ضمّن Gmail (قراءة وإرسال) في نفس الموافقة'));
     b.appendChild(gm);
     var go = el('button', 'ta22btn primary', 'موافقة جوجل — اربط حسابي');
+    var fb = el('div');
     go.onclick = async function () {
+      go.disabled = true; go.textContent = 'بنجهّز رابط جوجل…';
       var a = await api('/api/deploy', { action: 'youtube_auth_url', gmail: chk.checked });
-      if (a && a.ok && a.url) window.open(a.url, '_blank');
-      else b.appendChild(el('p', 'ta22bad', (a && a.error) || 'رابط الموافقة فشل'));
+      go.disabled = false; go.textContent = 'موافقة جوجل — اربط حسابي';
+      if (!(a && a.ok && a.url)) { fb.innerHTML = ''; fb.appendChild(el('p', 'ta22bad', (a && a.error) || 'رابط الموافقة فشل')); return; }
+      // Same-tab navigation (TWA/WebView blocks popups). Fallback stays visible
+      // if the navigation is blocked: tappable link + copy button.
+      fb.innerHTML = '';
+      fb.appendChild(el('p', null, 'بنودّيك لصفحة موافقة جوجل في نفس التبويب… لو ما اتحركتش، دوس الرابط ده:'));
+      var lnk = el('a', null, '🔗 افتح موافقة جوجل'); lnk.href = a.url; lnk.style.cssText = 'display:block;font-weight:700;color:var(--accent,#ffc83c);padding:10px 0';
+      fb.appendChild(lnk);
+      var cp = el('button', 'ta22btn', '📋 نسخ رابط الموافقة');
+      cp.onclick = function () { try { navigator.clipboard.writeText(a.url); cp.textContent = '✓ اتنسخ — الصقه في المتصفح'; } catch (e) { cp.textContent = 'النسخ فشل — دوس الرابط فوق'; } };
+      fb.appendChild(cp);
+      try { sessionStorage.setItem('ta_google_linking', '1'); } catch (e) {}
+      setTimeout(function () { window.location.assign(a.url); }, 350);
     };
-    b.appendChild(go);
+    b.appendChild(go); b.appendChild(fb);
     b.appendChild(el('p', null, 'بعد الموافقة هترجع هنا وتلاقي «مربوط ✓» — التوكن بيتحفظ تلقائيًا، مفيش نسخ ولصق.'));
   }
 
@@ -198,7 +211,17 @@
       drawer.appendChild(sec);
     }
   }
-  function init() { addButtons(); }
+  function init() {
+    addButtons();
+    // Returning from Google's consent page (same-tab flow): reopen the panel
+    // and re-check link status so «مربوط ✓» shows without hunting for it.
+    try {
+      if (sessionStorage.getItem('ta_google_linking')) {
+        sessionStorage.removeItem('ta_google_linking');
+        setTimeout(function () { gP.wrap.classList.add('open'); renderGoogle(); }, 600);
+      }
+    } catch (e) {}
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.__ta22 = { renderGoogle: renderGoogle, renderTranslate: renderTranslate, renderWork: renderWork, renderSurvey: renderSurvey, mark: 'ta-google-link-v1 ta-translate-v1 ta-work-v1 ta-survey-copilot-v1' };
+  window.__ta22 = { renderGoogle: renderGoogle, renderTranslate: renderTranslate, renderWork: renderWork, renderSurvey: renderSurvey, mark: 'ta-google-link-v2 ta-translate-v1 ta-work-v1 ta-survey-copilot-v1' };
 })();

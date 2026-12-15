@@ -358,7 +358,7 @@
       } catch (e) { setStatus('pbSt', e.message, false); }
     });
     wrap.querySelector('#pbYtLink').addEventListener('click', async function () {
-      try { var j = await api('/api/deploy', { action: 'youtube_auth_url' }); window.open(j.url, '_blank'); setStatus('pbSt', 'وافق على شاشة جوجل وبعدين انسخ التوكن لمتغيرات Vercel (YT_REFRESH_TOKEN)', true); }
+      try { var j = await api('/api/deploy', { action: 'youtube_auth_url' }); if (!j || !j.url) throw new Error('no url'); try { sessionStorage.setItem('ta_google_linking', '1'); } catch (e2) {} setStatus('pbSt', 'بنودّيك لموافقة جوجل في نفس التبويب… لو ما اتحركتش انسخ الرابط: ' + j.url, true); setTimeout(function () { window.location.assign(j.url); }, 350); }
       catch (e) { setStatus('pbSt', 'YT_CLIENT_ID لسه مش مضبوط — دي خطوة تيفا في Vercel', false); }
     });
     function packText(platform) {
