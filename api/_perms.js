@@ -13,6 +13,7 @@ export const CICD_MARK = "ta-cicd-v1";
 export const SLACK_MARK = "ta-slack-v1";
 export const PIPEWRITE_MARK = "ta-pipewrite-v1";
 export const VULNSCHED_MARK = "ta-vulnsched-v1";
+export const TGDISCOVER_MARK = "ta-tgdiscover-v1";
 
 export const GH_OWNER = "atefgame22-bit";
 export const GH_REPO = "ta-assistant";
@@ -87,6 +88,27 @@ export async function slackSend(text, fetchFn) {
     });
     return { ok: r.ok, status: r.status };
   } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 80) }; }
+}
+
+// ---------- pure: Telegram chat discovery ----------
+// Finds Teva's chat from getUpdates: latest /start wins; else latest message.
+export function findStartChat(updates) {
+  const msgs = (updates || []).filter(u => u && u.message && u.message.chat && u.message.chat.id != null);
+  if (!msgs.length) return null;
+  const starts = msgs.filter(u => /^\s*\/start\b/.test(String(u.message.text || "")));
+  const pick = (starts.length ? starts : msgs).slice(-1)[0];
+  const m = pick.message;
+  return {
+    chatId: String(m.chat.id),
+    type: String(m.chat.type || ""),
+    from: String((m.from && (m.from.first_name || m.from.username)) || "").slice(0, 60),
+    isStart: starts.length > 0,
+    text: String(m.text || "").slice(0, 80),
+  };
+}
+export function maskChatId(id) {
+  const s = String(id || "");
+  return s.length <= 4 ? s : "…" + s.slice(-4);
 }
 
 // ---------- security log (every opened-permission write lands here) ----------

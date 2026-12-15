@@ -476,8 +476,30 @@
     var r = await api('/api/search', { action: 'telegram_settings' });
     b.innerHTML = '';
     if (!r || !r.ok) return errP(b, r);
-    b.appendChild(el('p', r.tokenSet ? 'ta22ok' : 'ta22bad', r.tokenSet ? '✓ توكن البوت مضبوط على السيرفر' : 'توكن البوت مش مضبوط — حطه من الخزنة الآمنة (تفعيل في السيرفر باسم TELEGRAM_BOT_TOKEN)'));
+    b.appendChild(el('p', r.tokenSet ? 'ta22ok' : 'ta22bad', r.tokenSet ? '✓ توكن البوت مضبوط على السيرفر' : 'توكن البوت مش مضبوط — حطه في متغيرات Vercel باسم TELEGRAM_BOT_TOKEN من شاشاتك'));
     b.appendChild(el('p', null, r.note || ''));
+    var chatSt = el('p', r.chatDiscovered ? 'ta22ok' : null, r.chatDiscovered ? '✓ رقم المحادثة معروف (' + (r.discoveredFrom || '') + ') — الإشعارات هتوصلك على تيليجرام' : 'رقم المحادثة لسه مش معروف: ابعت /start للبوت في تيليجرام، وبعدين دوس «اكتشاف رقم المحادثة».');
+    b.appendChild(chatSt);
+    var tgOut = el('div');
+    var disc = el('button', 'ta22btn primary', '🔍 اكتشاف رقم المحادثة');
+    disc.onclick = async function () {
+      tgOut.innerHTML = '<p>بنبحث في رسايل البوت…</p>';
+      var dr = await api('/api/search', { action: 'telegram_discover' });
+      tgOut.innerHTML = '';
+      if (!dr || !dr.ok) return errP(tgOut, dr);
+      if (!dr.configured) { tgOut.appendChild(el('p', 'ta22bad', dr.note)); return; }
+      if (!dr.found) { tgOut.appendChild(el('p', 'ta22bad', dr.note)); return; }
+      tgOut.appendChild(el('p', 'ta22ok', '✓ اتلقت المحادثة (' + (dr.from || '') + ') واتحفظت على السيرفر' + (dr.stored && dr.stored.env ? ' + متغيرات Vercel' : '') + ' — دوس «إرسال اختباري» للتأكيد'));
+      chatSt.textContent = '✓ رقم المحادثة معروف (' + (dr.from || '') + ') — الإشعارات هتوصلك على تيليجرام'; chatSt.className = 'ta22ok';
+    };
+    var tst = el('button', 'ta22btn', '📨 إرسال اختباري');
+    tst.onclick = async function () {
+      tgOut.innerHTML = '<p>بنبعت رسالة اختبار…</p>';
+      var tr = await api('/api/search', { action: 'telegram_test' });
+      tgOut.innerHTML = '';
+      tgOut.appendChild(el('p', tr && tr.ok ? 'ta22ok' : 'ta22bad', tr && tr.ok ? '✅ وصلت رسالة الاختبار لتيليجرام' : (tr && tr.error) || 'الاختبار فشل'));
+    };
+    b.appendChild(disc); b.appendChild(tst); b.appendChild(tgOut);
     var ch = el('input'); ch.placeholder = '@channel أو رقم القناة'; ch.value = r.channelId || ''; ch.dir = 'ltr';
     var save = el('button', 'ta22btn', '💾 احفظ القناة');
     save.onclick = async function () { var rr = await api('/api/search', { action: 'telegram_settings', channelId: ch.value }); b.appendChild(el('p', rr && rr.ok ? 'ta22ok' : 'ta22bad', rr && rr.ok ? '✓ اتحفظ' : 'فشل')); };

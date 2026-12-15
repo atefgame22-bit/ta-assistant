@@ -7,7 +7,7 @@ import { TRANSLATE_FALLBACK_MARK, CONTENT_MGR_MARK, AUTOMATION_MARK, SCRIPTS_MAR
 import { SENTIMENT_MARK, ERRORLOG_MARK, SEO_MARK, GA4_MARK, STORIES_MARK, ERRORS_FILE, splitComments, sentimentPrompt, parseSentiment, extractComments, findContinuation, appendErrors, seoPrompt, parseSeo, validGa4Id, ga4Snippet, normalizeStory, searchStories, retentionSummary, retentionPrompt, normalizeAbTest, signShare, verifyShare, thumbSeoPrompt, parseThumbSeo, trackAggregate, analyticsSummary, normalizeSubscriber, vapidGenerate, vapidJwt, encryptPushPayload, sendMailSmtp} from "./_extras2.js";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
-import { CICD_MARK, SLACK_MARK, PIPEWRITE_MARK, VULNSCHED_MARK, GH_OWNER, GH_REPO, SLACK_FILE, VULN_STATE_FILE, mapRuns, tailLines, scrubLog, validSlackWebhook, encSecret, decSecret, slackSend, secLog, validStage, applyStage, applyHold, applyRelease, osvScanAndStore } from "./_perms.js";
+import { CICD_MARK, SLACK_MARK, PIPEWRITE_MARK, VULNSCHED_MARK, TGDISCOVER_MARK, GH_OWNER, GH_REPO, SLACK_FILE, VULN_STATE_FILE, mapRuns, tailLines, scrubLog, validSlackWebhook, encSecret, decSecret, slackSend, secLog, validStage, applyStage, applyHold, applyRelease, osvScanAndStore, findStartChat, maskChatId } from "./_perms.js";
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
 const _cache=new Map();
 function cacheGet(k){const v=_cache.get(k);if(!v)return null;if(Date.now()-v.t>300000){_cache.delete(k);return null}return v.d}
@@ -467,14 +467,14 @@ export default async function e(req,s){
     try {
       let stories = await _readStories();
       if (_b.deleteId) stories = stories.filter(x => x.id !== _b.deleteId);
-      else { const st = normalizeStory(_b.story); if (!st) return s.status(400).json({ error: "العنوان مطلوب" }); const i = stories.findIndex(x => x.id === st.id); const wasPublished = i >= 0 && stories[i].status === "published"; const prevStatus = i >= 0 ? stories[i].status : null; if (i >= 0) stories[i] = st; else stories.unshift(st); if (prevStatus && prevStatus !== st.status && st.status !== "published") { await hubPost("🔄 مرحلة جديدة: «" + st.title + "» — " + prevStatus + " ← " + st.status).catch(() => {}); await slackSend("🔄 «" + st.title + "» وصلت مرحلة: " + st.status).catch(() => {}); try { if (process.env.TELEGRAM_BOT_TOKEN) { const cfg = await memReadJson("telegram.json", {}); if (cfg.channelId) await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cfg.channelId, text: "🔄 «" + st.title + "» وصلت مرحلة: " + st.status }) }, 8000); } } catch (e) {} }
+      else { const st = normalizeStory(_b.story); if (!st) return s.status(400).json({ error: "العنوان مطلوب" }); const i = stories.findIndex(x => x.id === st.id); const wasPublished = i >= 0 && stories[i].status === "published"; const prevStatus = i >= 0 ? stories[i].status : null; if (i >= 0) stories[i] = st; else stories.unshift(st); if (prevStatus && prevStatus !== st.status && st.status !== "published") { await hubPost("🔄 مرحلة جديدة: «" + st.title + "» — " + prevStatus + " ← " + st.status).catch(() => {}); await slackSend("🔄 «" + st.title + "» وصلت مرحلة: " + st.status).catch(() => {}); try { if (process.env.TELEGRAM_BOT_TOKEN) { const cfg = await memReadJson("telegram.json", {}); const _tgChat = cfg.channelId || cfg.chatId; if (_tgChat) await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: _tgChat, text: "🔄 «" + st.title + "» وصلت مرحلة: " + st.status }) }, 8000); } } catch (e) {} }
         if (st.status === "published" && !wasPublished) {
           const linkTxt = [st.links.youtube, st.links.tiktok, st.links.facebook].filter(Boolean).join("\n");
           await hubPost("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")); await slackSend("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")).catch(() => {}); try { const _esc = v => String(v || "").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])); const _items = stories.filter(x => x.status === "published").map(x => "<item><title>" + _esc(x.title) + "</title><link>" + _esc(x.links && x.links.youtube || "") + "</link><guid>" + _esc(x.id) + "</guid><pubDate>" + new Date(x.updatedAt || Date.now()).toUTCString() + "</pubDate></item>").join(""); await _putUpsert("feed.xml", '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>بطاطس | حكايات</title><link>https://zx-assistant-thigo3.vercel.app</link><description>قصص بطاطس المنشورة</description>' + _items + "</channel></rss>", "application/rss+xml"); } catch (e) {} try { if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) { const _ps = await memReadJson("push_subs.json", { subs: [] }); const _payload = JSON.stringify({ title: "قصة جديدة من بطاطس", body: st.title, url: st.links.youtube || "" }); for (const _sub of (_ps.subs || []).slice(0, 100)) { try { const _jwt = vapidJwt(_sub.endpoint, "mailto:" + (process.env.GMAIL_USER || "ta@batatas.local"), process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY); const _enc = encryptPushPayload(_payload, _sub.keys.p256dh, _sub.keys.auth); await fetch(_sub.endpoint, { method: "POST", headers: { Authorization: "vapid t=" + _jwt + ", k=" + process.env.VAPID_PUBLIC_KEY, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400" }, body: _enc }); } catch (e) {} } } } catch (e) {}
           try {
             if (process.env.TELEGRAM_BOT_TOKEN) {
               const cfg = await memReadJson("telegram.json", {});
-              if (cfg.channelId) await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cfg.channelId, text: "🎉 قصة جديدة من بطاطس: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "") }) }, 8000);
+              const _tgChat2 = cfg.channelId || cfg.chatId; if (_tgChat2) await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: _tgChat2, text: "🎉 قصة جديدة من بطاطس: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "") }) }, 8000);
             }
           } catch {}
         } }
@@ -950,8 +950,44 @@ if ("notifications" === o) {
     try {
       const cfg = await memReadJson("telegram.json", {});
       if (_b.channelId != null) { cfg.channelId = String(_b.channelId).slice(0, 60); await memWriteJson("telegram.json", cfg, "T_a telegram settings"); }
-      return s.json({ ok: true, mark: "ta-telegram-v1", channelId: cfg.channelId || "", tokenSet: !!process.env.TELEGRAM_BOT_TOKEN, note: "توكن البوت بيتحط من الخزنة الآمنة (تفعيل في السيرفر باسم TELEGRAM_BOT_TOKEN) — عمره ما بيتبعت في الشات" });
+      return s.json({ ok: true, mark: "ta-telegram-v1", channelId: cfg.channelId || "", chatId: cfg.chatId || process.env.TELEGRAM_CHAT_ID || "", chatDiscovered: !!cfg.chatId, discoveredFrom: cfg.discoveredFrom || "", tokenSet: !!process.env.TELEGRAM_BOT_TOKEN, note: "توكن البوت بيتحط في متغيرات Vercel (TELEGRAM_BOT_TOKEN) من شاشاتك — عمره ما بيظهر هنا ولا بيتبعت في الشات" });
     } catch (e) { return s.status(502).json({ error: "إعدادات تيليجرام فشلت" }); }
+  }
+  if ("telegram_discover" === o) {
+    try {
+      if (!process.env.TELEGRAM_BOT_TOKEN) return s.json({ ok: true, mark: TGDISCOVER_MARK, configured: false, note: "توكن البوت مش مضبوط لسه — حط TELEGRAM_BOT_TOKEN في متغيرات Vercel من شاشاتك، وبعدين ابعت /start للبوت ودوس اكتشاف" });
+      const upd = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/getUpdates?limit=50", {}, 12000).then(r => r.json()).catch(() => ({}));
+      if (!upd.ok) return s.status(502).json({ error: "تيليجرام رفض الطلب — اتأكد إن التوكن صح" });
+      const found = findStartChat(upd.result || []);
+      if (!found) return s.json({ ok: true, mark: TGDISCOVER_MARK, configured: true, found: false, note: "مفيش رسايل للبوت لسه — افتح البوت في تيليجرام وابعت /start، وبعدين دوس اكتشاف تاني" });
+      const cfg = await memReadJson("telegram.json", {});
+      cfg.chatId = found.chatId; cfg.discoveredFrom = found.from; cfg.discoveredAt = new Date().toISOString();
+      await memWriteJson("telegram.json", cfg, "T_a telegram chat discovered");
+      let envStored = false;
+      if (process.env.VERCEL_TOKEN && process.env.VERCEL_PROJECT_ID) {
+        try {
+          const pid = process.env.VERCEL_PROJECT_ID, team = process.env.VERCEL_TEAM_ID ? "?teamId=" + process.env.VERCEL_TEAM_ID : "";
+          const list = await (await fetch("https://api.vercel.com/v9/projects/" + pid + "/env" + team, { headers: { Authorization: "Bearer " + process.env.VERCEL_TOKEN } })).json().catch(() => ({}));
+          const ex = (list.envs || []).find(x => x.key === "TELEGRAM_CHAT_ID");
+          envStored = ex
+            ? (await fetch("https://api.vercel.com/v9/projects/" + pid + "/env/" + ex.id + team, { method: "PATCH", headers: { Authorization: "Bearer " + process.env.VERCEL_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ value: found.chatId, target: ["production"], type: "encrypted" }) })).ok
+            : (await fetch("https://api.vercel.com/v10/projects/" + pid + "/env" + team, { method: "POST", headers: { Authorization: "Bearer " + process.env.VERCEL_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ key: "TELEGRAM_CHAT_ID", value: found.chatId, target: ["production"], type: "encrypted" }) })).ok;
+        } catch (e) {}
+      }
+      await secLog("telegram_discover", "اتكتشفت محادثة " + maskChatId(found.chatId) + " (" + found.type + ")");
+      return s.json({ ok: true, mark: TGDISCOVER_MARK, configured: true, found: true, chatId: found.chatId, from: found.from, type: found.type, isStart: found.isStart, stored: { settings: true, env: envStored }, note: "اتحفظ رقم المحادثة على السيرفر — دوس «إرسال اختباري» للتأكيد" });
+    } catch (e) { return s.status(502).json({ error: "الاكتشاف فشل" }); }
+  }
+  if ("telegram_test" === o) {
+    try {
+      if (!process.env.TELEGRAM_BOT_TOKEN) return s.json({ ok: false, mark: TGDISCOVER_MARK, error: "توكن البوت مش مضبوط لسه" });
+      const cfg = await memReadJson("telegram.json", {});
+      const chatId = String(cfg.chatId || process.env.TELEGRAM_CHAT_ID || cfg.channelId || "");
+      if (!chatId) return s.json({ ok: false, mark: TGDISCOVER_MARK, error: "رقم المحادثة مش معروف لسه — ابعت /start للبوت ودوس «اكتشاف رقم المحادثة»" });
+      const r = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text: "✅ اختبار T_a — بوت بطاطس وصل بنجاح. إشعارات النشر والمراحل هتوصلك هنا." }) }, 10000).then(x => x.json()).catch(() => ({}));
+      await secLog("telegram_test", r.ok ? "نجح (" + maskChatId(chatId) + ")" : "فشل");
+      return s.json({ ok: !!r.ok, mark: TGDISCOVER_MARK, messageId: r.result && r.result.message_id, error: r.ok ? null : "الإرسال فشل — اتأكد إنك بدأت المحادثة مع البوت بـ/start" });
+    } catch (e) { return s.status(502).json({ error: "الاختبار فشل" }); }
   }
   if ("telegram_announce" === o) {
     try {
