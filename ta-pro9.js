@@ -120,18 +120,49 @@
   if(composer&&input&&!$('taStyleRow')){
     var row=document.createElement('div'); row.id='taStyleRow';
     row.style.cssText='display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 2px;font-size:12px';
-    var styles=[['مختصر','[أسلوب الرد: مختصر — إجابة مباشرة في سطرين أو ثلاثة] '],['متوازن','[أسلوب الرد: متوازن — إجابة كاملة من غير إطالة] '],['مفصّل','[أسلوب الرد: مفصّل — شرح خطوة بخطوة بأمثلة] '],['مصدر أولاً','[ابحث في الويب أولاً واذكر روابط المصادر في الرد] ']];
-    styles.forEach(function(s){
-      var b=document.createElement('button'); b.type='button'; b.className='iconbtn'; b.textContent='✍️ '+s[0];
+    var styles=['مختصر','متوازن','مفصّل','مصدر أولاً'];
+    var styleBtns={};
+    function paintStyle(){
+      var cur=''; try{cur=localStorage.getItem('zx_style')||''}catch(e){}
+      styles.forEach(function(n){ if(styleBtns[n]) styleBtns[n].style.outline=(n===cur?'2px solid #ffc83c':''); });
+    }
+    styles.forEach(function(n){
+      var b=document.createElement('button'); b.type='button'; b.className='iconbtn'; b.textContent='✍️ '+n;
       b.style.cssText='min-height:36px;padding:4px 10px';
       b.addEventListener('click',function(){
-        var v=input.value||'';
-        v=v.replace(/^\[(أسلوب الرد|ابحث)[^\]]*\]\s*/,'');
-        input.value=s[1]+v; input.focus();
-        try{localStorage.setItem('zx_style',s[0])}catch(e){}
+        try{localStorage.setItem('zx_style',n)}catch(e){}
+        paintStyle(); input.focus();
       });
-      row.appendChild(b);
+      styleBtns[n]=b; row.appendChild(b);
     });
+    paintStyle();
+    // silent style: inject into /api/chat body, strip any legacy visible prefix
+    if(!window.__taStyleHook){
+      window.__taStyleHook=1;
+      var _f=window.fetch;
+      window.fetch=function(u,o){
+        try{
+          if(typeof u==='string'&&u.indexOf('/api/chat')>=0&&o&&o.body){
+            var d=JSON.parse(o.body);
+            var st=''; try{st=localStorage.getItem('zx_style')||''}catch(e){}
+            if(st)d.style=st;
+            if(d.messages&&d.messages.length){
+              for(var k=d.messages.length-1;k>=0;k--){
+                if(d.messages[k].role==='user'){ d.messages[k].content=String(d.messages[k].content||'').replace(/^\[(?:أسلوب الرد|ابحث)[^\]]*\]\s*/,''); break; }
+              }
+            }
+            o=Object.assign({},o,{body:JSON.stringify(d)});
+            return _f(u,o).then(function(r){
+              if(r.status===502){
+                return new Promise(function(res){ setTimeout(res,2500); }).then(function(){ return _f(u,o); });
+              }
+              return r;
+            });
+          }
+        }catch(e){}
+        return _f(u,o);
+      };
+    }/*ta-style-silent-v1*/
     var fs=15; try{fs=parseInt(localStorage.getItem('zx_font')||'15',10)||15}catch(e){}
     function applyFont(){ if(chat)chat.style.fontSize=fs+'px'; try{localStorage.setItem('zx_font',String(fs))}catch(e){} }
     [['A−',-1],['A+',1]].forEach(function(p){
