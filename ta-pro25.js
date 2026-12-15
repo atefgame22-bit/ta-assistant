@@ -205,7 +205,10 @@
     while (host && host.parentNode !== inner) host = host.parentNode;
     if (host) inner.insertBefore(sec, host); else inner.appendChild(sec);
     deployApi({ action: 'google_status' }).then(function (r) {
-      if (r && r.ok && r.youtube) st.textContent = '✓ حساب جوجل مربوط — يوتيوب جاهز للرفع.';
+      if (r && r.ok && r.youtube) {
+        st.textContent = 'مربوط ✅ — حساب جوجل مربوط ويوتيوب جاهز للرفع.' + (r.scopes ? ' الصلاحيات: ' + String(r.scopes).split(/\s+/).filter(Boolean).map(function (s) { return s.replace('https://www.googleapis.com/auth/', ''); }).join(' · ') : '');
+        go.style.display = 'none'; gm.style.display = 'none';
+      }
       else if (r && r.ok && !r.clientReady) st.textContent = 'الربط محتاج خطوة إعداد لمرة واحدة: YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel.';
       else st.textContent = 'لسه مش مربوط — دوس الزرار ووافق على صفحة جوجل نفسها (T_a ما بيشوفش كلمة سرك).';
     }).catch(function () { st.textContent = 'فحص الربط فشل — جرّب الزرار على طول.'; });

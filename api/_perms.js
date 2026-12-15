@@ -213,18 +213,109 @@ export async function osvScanAndStore(fetchFn) {
 export const SETUP_MARK = "ta-setup-v1";
 export const VAPID_FILE = "vapid.json";
 
+// Resolves the Vercel project id robustly: explicit env first, then a live
+// lookup by project name (zx-assistant) with the team id. VERCEL_PROJECT_ID
+// was set as a GitHub Actions secret (2026-12-14), which does NOT reach the
+// Vercel runtime — the lookup keeps env stores working either way.
+let _pidCache = "";
+export async function resolveVercelProjectId(fetchFn, env) {
+  const E = env || process.env;
+  const f = fetchFn || fetch;
+  if (E.VERCEL_PROJECT_ID) return E.VERCEL_PROJECT_ID;
+  if (_pidCache) return _pidCache;
+  if (!E.VERCEL_TOKEN) return "";
+  try {
+    const teamId = E.VERCEL_TEAM_ID || E.VERCEL_ORG_ID || "";
+    const q = teamId ? "?teamId=" + encodeURIComponent(teamId) : "";
+    const r = await f("https://api.vercel.com/v9/projects/zx-assistant" + q, { headers: { Authorization: "Bearer " + E.VERCEL_TOKEN } });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d && d.id) { _pidCache = String(d.id); return _pidCache; }
+  } catch {}
+  return "";
+}
+
 // Stores one env var on the Vercel project (same pattern as YT_REFRESH_TOKEN).
 // Returns true only when Vercel confirms. Never logs the value.
 export async function setVercelEnv(key, value, fetchFn, env) {
   const E = env || process.env;
   const f = fetchFn || fetch;
-  if (!E.VERCEL_TOKEN || !E.VERCEL_PROJECT_ID) return false;
+  if (!E.VERCEL_TOKEN) return false;
   try {
-    const pid = E.VERCEL_PROJECT_ID, team = E.VERCEL_TEAM_ID ? "?teamId=" + E.VERCEL_TEAM_ID : "";
+    const pid = await resolveVercelProjectId(f, E);
+    if (!pid) return false;
+    const teamId = E.VERCEL_TEAM_ID || E.VERCEL_ORG_ID || "";
+    const team = teamId ? "?teamId=" + encodeURIComponent(teamId) : "";
     const list = await (await f("https://api.vercel.com/v9/projects/" + pid + "/env" + team, { headers: { Authorization: "Bearer " + E.VERCEL_TOKEN } })).json().catch(() => ({}));
     const ex = (list.envs || []).find(x => x.key === key);
     if (ex) return (await f("https://api.vercel.com/v9/projects/" + pid + "/env/" + ex.id + team, { method: "PATCH", headers: { Authorization: "Bearer " + E.VERCEL_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ value, target: ["production"], type: "encrypted" }) })).ok;
     return (await f("https://api.vercel.com/v10/projects/" + pid + "/env" + team, { method: "POST", headers: { Authorization: "Bearer " + E.VERCEL_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ key, value, target: ["production"], type: "encrypted" }) })).ok;
+  } catch { return false; }
+}
+
+// ---------- Google link token store (ta-google-link-v2) ----------
+// Root cause of the 2026-12-16 «consent done but panel still shows the
+// button» bug: the callback stored YT_REFRESH_TOKEN only as a Vercel env,
+// and google_status reads process.env of the CURRENT deployment — a stored
+// env is invisible until the next deploy. Fix: also persist the refresh
+// token AES-GCM encrypted server-side (same pattern as VAPID/Slack) so the
+// link is effective immediately, and trigger a redeploy so env readers
+// catch up too. Token value never leaves the server.
+export const GOOGLE_LINK_MARK = "ta-google-link-v2";
+export const GOOGLE_TOKEN_FILE = "google_token.json";
+
+export function googleTokenDocEncode(token, scopes, atIso) {
+  return { enc: encSecret(JSON.stringify({ token: String(token || ""), scopes: String(scopes || ""), at: atIso || new Date().toISOString() })), at: atIso || new Date().toISOString() };
+}
+export function googleTokenDocDecode(doc) {
+  try {
+    if (!doc || !doc.enc) return null;
+    const j = JSON.parse(decSecret(doc.enc) || "{}");
+    return { token: String(j.token || ""), scopes: String(j.scopes || ""), at: String(j.at || doc.at || "") };
+  } catch { return null; }
+}
+export async function googleTokenStore(token, scopes) {
+  const at = new Date().toISOString();
+  return memWriteJson(GOOGLE_TOKEN_FILE, googleTokenDocEncode(token, scopes, at), "T_a google link token (encrypted)");
+}
+export async function googleTokenRead() {
+  const doc = googleTokenDocDecode(await memReadJson(GOOGLE_TOKEN_FILE, {}));
+  return doc || { token: "", scopes: "", at: "" };
+}
+// Effective link state: env token (post-redeploy) OR stored token (immediate).
+export async function googleStatusInfo(env) {
+  const E = env || process.env;
+  const clientReady = !!(E.YT_CLIENT_ID && E.YT_CLIENT_SECRET);
+  const stored = await googleTokenRead();
+  const envToken = String(E.YT_REFRESH_TOKEN || "");
+  const token = envToken || stored.token;
+  return {
+    linked: !!(clientReady && token),
+    clientReady,
+    scopes: String(E.GOOGLE_SCOPES || stored.scopes || ""),
+    linkedAt: stored.at || "",
+    source: envToken ? "env" : stored.token ? "stored" : "",
+    token,
+  };
+}
+// Redeploys the latest production deployment so freshly stored envs go live.
+export async function redeployLatestProduction(fetchFn, env) {
+  const E = env || process.env;
+  const f = fetchFn || fetch;
+  if (!E.VERCEL_TOKEN) return false;
+  try {
+    const pid = await resolveVercelProjectId(f, E);
+    if (!pid) return false;
+    const teamId = E.VERCEL_TEAM_ID || E.VERCEL_ORG_ID || "";
+    const team = teamId ? "&teamId=" + encodeURIComponent(teamId) : "";
+    const list = await (await f("https://api.vercel.com/v6/deployments?projectId=" + encodeURIComponent(pid) + "&target=production&limit=1" + team, { headers: { Authorization: "Bearer " + E.VERCEL_TOKEN } })).json().catch(() => ({}));
+    const dep = (list.deployments || [])[0];
+    if (!dep || !dep.uid) return false;
+    const r = await f("https://api.vercel.com/v13/deployments" + (teamId ? "?teamId=" + encodeURIComponent(teamId) : ""), {
+      method: "POST",
+      headers: { Authorization: "Bearer " + E.VERCEL_TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ deploymentId: dep.uid, name: "zx-assistant", target: "production" }),
+    });
+    return r.ok;
   } catch { return false; }
 }
 

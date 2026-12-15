@@ -49,14 +49,33 @@
   var svP = makePanel('ta22survey', '📝 مساعد الاستبيانات');
 
   // ---------------- Google link ----------------
-  async function renderGoogle() {
-    var b = gP.body; b.innerHTML = '<p>بنفحص حالة الربط…</p>';
-    var r = await api('/api/deploy', { action: 'google_status' });
-    b.innerHTML = '';
-    if (!r || !r.ok) { b.appendChild(el('p', 'ta22bad', 'فحص الربط فشل')); return; }
-    if (r.youtube) {
-      b.appendChild(el('p', 'ta22ok', '✓ حساب جوجل مربوط — يوتيوب جاهز للرفع.'));
-      if (r.scopes) b.appendChild(el('p', null, 'الصلاحيات الممنوحة: ' + r.scopes));
+  var SCOPE_LABELS = {
+    'https://www.googleapis.com/auth/youtube.upload': 'رفع يوتيوب',
+    'https://www.googleapis.com/auth/youtube': 'يوتيوب كامل',
+    'https://www.googleapis.com/auth/yt-analytics.readonly': 'تحليلات يوتيوب',
+    'https://www.googleapis.com/auth/gmail.readonly': 'قراءة Gmail',
+    'https://www.googleapis.com/auth/gmail.send': 'إرسال Gmail',
+    'https://www.googleapis.com/auth/webmasters.readonly': 'ظهور البحث',
+    'https://www.googleapis.com/auth/analytics.readonly': 'تحليلات GA4',
+    'https://www.googleapis.com/auth/spreadsheets': 'جداول جوجل'
+  };
+  function scopeLabels(scopes) {
+    return String(scopes || '').split(/\s+/).filter(Boolean).map(function (s) { return SCOPE_LABELS[s] || s.replace('https://www.googleapis.com/auth/', ''); });
+  }
+  var googlePollTimer = null;
+  async function renderGoogle(pollLeft) {
+    var b = gP.body;
+    if (!pollLeft) b.innerHTML = '<p>بنفحص حالة الربط…</p>';
+    var r = await api('/api/deploy', { action: 'google_status' }).catch(function () { return null; });
+    if (r && r.ok && r.youtube) {
+      b.innerHTML = '';
+      b.appendChild(el('p', 'ta22ok', 'مربوط ✅ — حساب جوجل مربوط ويوتيوب جاهز للرفع.'));
+      var labs = scopeLabels(r.scopes);
+      if (labs.length) b.appendChild(el('p', null, 'الصلاحيات الممنوحة: ' + labs.join(' · ')));
+      if (r.linkedAt) b.appendChild(el('p', null, 'وقت الربط: ' + new Date(r.linkedAt).toLocaleString('ar-EG')));
+      var ref = el('button', 'ta22btn', '🔄 تحديث الحالة');
+      ref.onclick = function () { renderGoogle(); };
+      b.appendChild(ref);
       var rev = el('button', 'ta22btn danger', 'إلغاء الربط');
       var rmsg = el('p');
       rev.onclick = async function () {
@@ -67,6 +86,23 @@
       b.appendChild(rev); b.appendChild(rmsg);
       return;
     }
+    if (!r || !r.ok) {
+      b.innerHTML = '';
+      b.appendChild(el('p', 'ta22bad', 'فحص الربط فشل — جرّب تاني.'));
+      var rt = el('button', 'ta22btn', '🔄 إعادة الفحص');
+      rt.onclick = function () { renderGoogle(); };
+      b.appendChild(rt);
+      return;
+    }
+    if (pollLeft > 0) {
+      // Just returned from Google's consent page: keep re-checking until the
+      // server confirms the stored token (usually the first check).
+      b.innerHTML = '';
+      b.appendChild(el('p', null, 'رجعت من موافقة جوجل — بنأكد الربط على السيرفر…'));
+      googlePollTimer = setTimeout(function () { renderGoogle(pollLeft - 1); }, 2500);
+      return;
+    }
+    b.innerHTML = '';
     b.appendChild(el('p', null, 'الربط بيتم بموافقة واحدة على صفحة جوجل نفسها — إنت بتسجّل دخولك عند جوجل، وT_a ما بيشوفش كلمة سرك أبدًا. التوكن بيتحفظ مشفر على السيرفر وتقدر تلغيه أي وقت.'));
     if (!r.clientReady) {
       b.appendChild(el('p', null, 'خطوة إعداد لمرة واحدة (اختيارية، وقت ما تحب): فعّل YouTube Data API في Google Cloud واعمل OAuth client، وحط YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel. بعدها زرار الموافقة هيظهر هنا.'));
@@ -96,7 +132,10 @@
       setTimeout(function () { window.location.assign(a.url); }, 350);
     };
     b.appendChild(go); b.appendChild(fb);
-    b.appendChild(el('p', null, 'بعد الموافقة هترجع هنا وتلاقي «مربوط ✓» — التوكن بيتحفظ تلقائيًا، مفيش نسخ ولصق.'));
+    var ref2 = el('button', 'ta22btn', '🔄 تحديث الحالة');
+    ref2.onclick = function () { renderGoogle(); };
+    b.appendChild(ref2);
+    b.appendChild(el('p', null, 'بعد الموافقة هترجع هنا وتلاقي «مربوط ✅» — التوكن بيتحفظ تلقائيًا، مفيش نسخ ولصق.'));
   }
 
   // ---------------- translation studio ----------------
@@ -218,10 +257,14 @@
     try {
       if (sessionStorage.getItem('ta_google_linking')) {
         sessionStorage.removeItem('ta_google_linking');
-        setTimeout(function () { gP.wrap.classList.add('open'); renderGoogle(); }, 600);
+        setTimeout(function () { gP.wrap.classList.add('open'); renderGoogle(16); }, 600);
       }
     } catch (e) {}
+    // Returning to the app tab re-checks the link state while the panel is open.
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && gP.wrap.classList.contains('open')) renderGoogle();
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.__ta22 = { renderGoogle: renderGoogle, renderTranslate: renderTranslate, renderWork: renderWork, renderSurvey: renderSurvey, mark: 'ta-google-link-v2 ta-translate-v1 ta-work-v1 ta-survey-copilot-v1' };
+  window.__ta22 = { renderGoogle: renderGoogle, renderTranslate: renderTranslate, renderWork: renderWork, renderSurvey: renderSurvey, mark: 'ta-google-link-v3 ta-translate-v1 ta-work-v1 ta-survey-copilot-v1' };
 })();

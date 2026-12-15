@@ -1,4 +1,4 @@
-const V = "ta-20261216-0107";
+const V = "ta-20261216-0126";
 const STATIC = ["/icon-192.png","/icon-512.png","/manifest.json","/ta-pro.js","/ta-pro9.js","/ta-pro10.js","/ta-pro11.js","/ta-pro12.js","/ta-pro13.js","/ta-pro14.js","/ta-pro15.js","/ta-pro16.js","/ta-pro17.js","/ta-pro18.js","/ta-pro19.js","/ta-pro20.js","/ta-pro21.js","/ta-pro22.js","ta-pro23.js","/ta-pro24.js","/ta-pro25.js","/ta-pro26.js","/ta-pro27.js","/ta-pro28.js","/public.html"];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(STATIC)).catch(()=>{}).then(()=>self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k=>k!==V).map(k => caches.delete(k)))).then(() => self.clients.claim())));

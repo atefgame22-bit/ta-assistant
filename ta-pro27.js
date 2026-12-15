@@ -111,7 +111,12 @@
 
   function renderGoogle(g) {
     googleBox.innerHTML = '';
-    if (g && g.linked) { googleBox.appendChild(el('p', 'ta22ok', '✓ حساب جوجل مربوط — يوتيوب جاهز.')); return; }
+    if (g && g.linked) {
+      googleBox.appendChild(el('p', 'ta22ok', 'مربوط ✅ — حساب جوجل مربوط ويوتيوب جاهز.'));
+      if (g.scopes) googleBox.appendChild(el('p', null, 'الصلاحيات: ' + String(g.scopes).split(/\s+/).filter(Boolean).map(function (s) { return s.replace('https://www.googleapis.com/auth/', ''); }).join(' · ')));
+      if (g.linkedAt) googleBox.appendChild(el('p', null, 'وقت الربط: ' + new Date(g.linkedAt).toLocaleString('ar-EG')));
+      return;
+    }
     if (g && !g.clientReady) { googleBox.appendChild(el('p', 'ta22bad', 'ربط جوجل محتاج YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel الأول.')); return; }
     var gm = el('label', 'ta22row');
     var chk = el('input'); chk.type = 'checkbox'; chk.style.width = 'auto';

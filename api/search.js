@@ -7,7 +7,7 @@ import { TRANSLATE_FALLBACK_MARK, CONTENT_MGR_MARK, AUTOMATION_MARK, SCRIPTS_MAR
 import { SENTIMENT_MARK, ERRORLOG_MARK, SEO_MARK, GA4_MARK, STORIES_MARK, ERRORS_FILE, splitComments, sentimentPrompt, parseSentiment, extractComments, findContinuation, appendErrors, seoPrompt, parseSeo, validGa4Id, ga4Snippet, normalizeStory, searchStories, retentionSummary, retentionPrompt, normalizeAbTest, signShare, verifyShare, thumbSeoPrompt, parseThumbSeo, trackAggregate, analyticsSummary, normalizeSubscriber, vapidGenerate, vapidJwt, encryptPushPayload, sendMailSmtp} from "./_extras2.js";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
-import { CICD_MARK, SLACK_MARK, PIPEWRITE_MARK, VULNSCHED_MARK, TGDISCOVER_MARK, GH_OWNER, GH_REPO, SLACK_FILE, VULN_STATE_FILE, mapRuns, tailLines, scrubLog, validSlackWebhook, encSecret, decSecret, slackSend, secLog, validStage, applyStage, applyHold, applyRelease, osvScanAndStore, findStartChat, maskChatId, SETUP_MARK, VAPID_FILE, setVercelEnv, vapidDocEncode, vapidKeys, setupStep, setupSummary, SETUP_AUTO_MARK, SETUP_STATE_FILE, setupServerDone, setupAutoShouldRun, setupStepDone, setupStateMerge, setupSummaryLine } from "./_perms.js";
+import { CICD_MARK, SLACK_MARK, PIPEWRITE_MARK, VULNSCHED_MARK, TGDISCOVER_MARK, GH_OWNER, GH_REPO, SLACK_FILE, VULN_STATE_FILE, mapRuns, tailLines, scrubLog, validSlackWebhook, encSecret, decSecret, slackSend, secLog, validStage, applyStage, applyHold, applyRelease, osvScanAndStore, findStartChat, maskChatId, SETUP_MARK, VAPID_FILE, setVercelEnv, vapidDocEncode, vapidKeys, setupStep, setupSummary, SETUP_AUTO_MARK, SETUP_STATE_FILE, setupServerDone, setupAutoShouldRun, setupStepDone, setupStateMerge, setupSummaryLine, googleTokenRead, googleStatusInfo } from "./_perms.js";
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
 const _cache=new Map();
 function cacheGet(k){const v=_cache.get(k);if(!v)return null;if(Date.now()-v.t>300000){_cache.delete(k);return null}return v.d}
@@ -616,8 +616,9 @@ async function runSetupSteps(state, ga4Raw, gtmRaw) {
     }
   } catch (e) { steps.push(setupStep("ga4", false, "حفظ أرقام التحليلات فشل — جرّب تاني")); }
   // 4) Google link: status only — consent is Teva's tap on Google's page.
-  const gLinked = !!process.env.YT_REFRESH_TOKEN;
-  const gReady = !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET);
+  const _gsi = await googleStatusInfo();
+  const gLinked = _gsi.linked;
+  const gReady = _gsi.clientReady;
   steps.push(setupStep("google", gLinked, gLinked ? "حساب جوجل مربوط" : gReady ? "محتاج موافقتك على صفحة جوجل" : "الربط محتاج YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel الأول", !gLinked));
   return steps;
 }
@@ -633,7 +634,7 @@ if ("setup_status" === o) {
   const _tg = await memReadJson("telegram.json", {});
   const _ga = await memReadJson("ga4.json", {});
   const _st = await memReadJson(SETUP_STATE_FILE, {});
-  return s.json({ ok: true, mark: SETUP_MARK, autoMark: SETUP_AUTO_MARK, state: _st, vapid: { configured: !!_k, source: _k ? _k.source : "" }, telegram: { tokenSet: !!process.env.TELEGRAM_BOT_TOKEN, chatKnown: !!(_tg.chatId || process.env.TELEGRAM_CHAT_ID) }, ga4: { ga4Id: _ga.ga4Id || "", gtmId: _ga.gtmId || "", saved: !!(_ga.ga4Id || _ga.gtmId) }, google: { linked: !!process.env.YT_REFRESH_TOKEN, clientReady: !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET) } });
+  return s.json({ ok: true, mark: SETUP_MARK, autoMark: SETUP_AUTO_MARK, state: _st, vapid: { configured: !!_k, source: _k ? _k.source : "" }, telegram: { tokenSet: !!process.env.TELEGRAM_BOT_TOKEN, chatKnown: !!(_tg.chatId || process.env.TELEGRAM_CHAT_ID) }, ga4: { ga4Id: _ga.ga4Id || "", gtmId: _ga.gtmId || "", saved: !!(_ga.ga4Id || _ga.gtmId) }, google: await googleStatusInfo().then(g => ({ linked: g.linked, clientReady: g.clientReady, scopes: g.scopes, linkedAt: g.linkedAt })) });
 }
 if ("setup_run" === o) {
   if (!_isOwner) return s.status(403).json({ error: "إكمال الإعداد لصاحب التطبيق بس" });
@@ -643,24 +644,25 @@ if ("setup_run" === o) {
   await memWriteJson(SETUP_STATE_FILE, next, "T_a setup state (manual run)");
   await secLog("setup_run", steps.map(x => x.id + ":" + (x.ok ? "ok" : "fail")).join(" "));
   const summary = setupSummary(steps);
-  return s.json({ ok: true, mark: SETUP_MARK, steps, summary, state: next, google: { linked: !!process.env.YT_REFRESH_TOKEN, clientReady: !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET) } });
+  return s.json({ ok: true, mark: SETUP_MARK, steps, summary, state: next, google: await googleStatusInfo().then(g => ({ linked: g.linked, clientReady: g.clientReady, scopes: g.scopes, linkedAt: g.linkedAt })) });
 }
 if ("setup_auto" === o) {
   if (!_isOwner) return s.status(403).json({ error: "الإعداد التلقائي لصاحب التطبيق بس" });
   const state = await memReadJson(SETUP_STATE_FILE, {});
-  const gLinked = !!process.env.YT_REFRESH_TOKEN;
-  const gReady = !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET);
+  const _gsi = await googleStatusInfo();
+  const gLinked = _gsi.linked;
+  const gReady = _gsi.clientReady;
   if (!setupAutoShouldRun(state)) {
     const steps = ["vapid", "telegram", "ga4"].map(id => setupStep(id, true, "جاهز من قبل")).concat([setupStep("google", gLinked, gLinked ? "حساب جوجل مربوط" : "محتاج موافقتك على صفحة جوجل", !gLinked)]);
     const summary = setupSummary(steps);
-    return s.json({ ok: true, mark: SETUP_AUTO_MARK, ran: false, steps, summary, line: setupSummaryLine(summary, setupTaps(steps, !!_b.pushGranted)), state, google: { linked: gLinked, clientReady: gReady } });
+    return s.json({ ok: true, mark: SETUP_AUTO_MARK, ran: false, steps, summary, line: setupSummaryLine(summary, setupTaps(steps, !!_b.pushGranted)), state, google: { linked: gLinked, clientReady: gReady, scopes: _gsi.scopes, linkedAt: _gsi.linkedAt } });
   }
   const steps = await runSetupSteps(state, _b.ga4Id, _b.gtmId);
   const next = setupStateMerge(state, steps);
   await memWriteJson(SETUP_STATE_FILE, next, "T_a setup state (auto run)");
   await secLog("setup_auto", steps.map(x => x.id + ":" + (x.ok ? "ok" : "fail")).join(" ") + " serverDone:" + next.serverDone);
   const summary = setupSummary(steps);
-  return s.json({ ok: true, mark: SETUP_AUTO_MARK, ran: true, steps, summary, line: setupSummaryLine(summary, setupTaps(steps, !!_b.pushGranted)), state: next, google: { linked: gLinked, clientReady: gReady } });
+  return s.json({ ok: true, mark: SETUP_AUTO_MARK, ran: true, steps, summary, line: setupSummaryLine(summary, setupTaps(steps, !!_b.pushGranted)), state: next, google: { linked: gLinked, clientReady: gReady, scopes: _gsi.scopes, linkedAt: _gsi.linkedAt } });
 }
 if ("banners_get" === o) { const doc = await memReadJson("banners.json", { banners: [] }); return s.json({ ok: true, mark: "ta-banners-v1", banners: doc.banners }); }
 if ("banners_put" === o) { const doc = await memReadJson("banners.json", { banners: [] }); if (req.body.deleteId) doc.banners = doc.banners.filter(x => x.id !== req.body.deleteId); else { const b = req.body.banner || {}; const nt = { id: String(b.id || ("bn" + Date.now().toString(36))), text: String(b.text || "").slice(0, 200), link: String(b.link || "").slice(0, 500), kind: ["story", "quiz", "live", "info"].includes(b.kind) ? b.kind : "info", start: String(b.start || "").slice(0, 30), end: String(b.end || "").slice(0, 30), enabled: b.enabled !== false }; const i = doc.banners.findIndex(x => x.id === nt.id); if (i >= 0) doc.banners[i] = nt; else doc.banners.unshift(nt); } await memWriteJson("banners.json", doc); return s.json({ ok: true, mark: "ta-banners-v1", banners: doc.banners }); }
@@ -927,7 +929,7 @@ if ("notifications" === o) {
       { name: "GitHub (كود وذاكرة)", endpoint: "api.github.com", configured: !!E.GITHUB_TOKEN },
       { name: "Vercel (نشر)", endpoint: "api.vercel.com", configured: !!E.VERCEL_TOKEN },
       { name: "Gmail (بريد)", endpoint: "smtp.gmail.com", configured: !!(E.GMAIL_USER && E.GMAIL_APP_PASSWORD) },
-      { name: "YouTube (رفع وتحليلات)", endpoint: "googleapis.com", configured: !!(E.YT_CLIENT_ID && E.YT_REFRESH_TOKEN), note: E.YT_CLIENT_ID ? "العميل جاهز — الربط بموافقة جوجل" : "محتاج YT_CLIENT_ID من تيفا" },
+      { name: "YouTube (رفع وتحليلات)", endpoint: "googleapis.com", configured: !!(E.YT_CLIENT_ID && (E.YT_REFRESH_TOKEN || (await googleTokenRead()).token)), note: E.YT_CLIENT_ID ? "العميل جاهز — الربط بموافقة جوجل" : "محتاج YT_CLIENT_ID من تيفا" },
       { name: "LibreTranslate (ترجمة احتياطية)", endpoint: "libretranslate.com", configured: true, note: "مجاني من غير مفتاح" },
       { name: "Openverse (وسائط مجانية)", endpoint: "api.openverse.org", configured: true, note: "مجاني من غير مفتاح" },
       { name: "Open-Meteo (طقس)", endpoint: "api.open-meteo.com", configured: true, note: "مجاني من غير مفتاح" },
@@ -976,8 +978,9 @@ if ("notifications" === o) {
       let analyticsTxt = "تحليلات يوتيوب مش مربوطة (موافقة جوجل واحدة بتفعّلها).";
       try {
         const E = process.env;
-        if (E.YT_CLIENT_ID && E.YT_CLIENT_SECRET && E.YT_REFRESH_TOKEN && String(E.GOOGLE_SCOPES || "").includes("yt-analytics.readonly")) {
-          const tk = await (await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: E.YT_CLIENT_ID, client_secret: E.YT_CLIENT_SECRET, refresh_token: E.YT_REFRESH_TOKEN, grant_type: "refresh_token" }) })).json().catch(() => ({}));
+        const _gsi2 = await googleStatusInfo();
+        if (E.YT_CLIENT_ID && E.YT_CLIENT_SECRET && _gsi2.token && String(_gsi2.scopes || "").includes("yt-analytics.readonly")) {
+          const tk = await (await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: E.YT_CLIENT_ID, client_secret: E.YT_CLIENT_SECRET, refresh_token: _gsi2.token, grant_type: "refresh_token" }) })).json().catch(() => ({}));
           if (tk.access_token) {
             const end = new Date(), start = new Date(Date.now() - 7 * 86400000), f = d => d.toISOString().slice(0, 10);
             const q = new URLSearchParams({ ids: "channel==MINE", startDate: f(start), endDate: f(end), metrics: "views,estimatedMinutesWatched", dimensions: "video", sort: "-views", maxResults: "10" });
@@ -1120,7 +1123,7 @@ if ("notifications" === o) {
     await probe("Open-Meteo", async () => (await tfetch("https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.23&current=temperature_2m", {}, 8000)).ok);
     await probe("LibreTranslate", async () => { const r = await tfetch("https://libretranslate.com/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: "hello", source: "en", target: "ar" }) }, 8000); return r.ok; });
     out.push({ name: "Vercel", ok: !!E.VERCEL_TOKEN, ms: 0, note: E.VERCEL_TOKEN ? "مضبوط" : "مش مضبوط" });
-    out.push({ name: "YouTube", ok: !!(E.YT_CLIENT_ID && E.YT_REFRESH_TOKEN), ms: 0, note: E.YT_REFRESH_TOKEN ? "مربوط" : "محتاج موافقة جوجل" });
+    out.push({ name: "YouTube", ok: !!(E.YT_CLIENT_ID && (E.YT_REFRESH_TOKEN || (await googleTokenRead()).token)), ms: 0, note: (E.YT_REFRESH_TOKEN || (await googleTokenRead()).token) ? "مربوط" : "محتاج موافقة جوجل" });
     out.push({ name: "Telegram", ok: !!E.TELEGRAM_BOT_TOKEN, ms: 0, note: E.TELEGRAM_BOT_TOKEN ? "التوكن مضبوط" : "حطه من الخزنة" });
     const log = await memReadJson("health-log.json", []);
     log.unshift({ at: new Date().toISOString(), results: out.map(x => ({ name: x.name, ok: x.ok, ms: x.ms })) });
