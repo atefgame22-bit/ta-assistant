@@ -1,23 +1,22 @@
 name: Deploy to Vercel
 on:
   push:
-      branches: [main]
-          paths: ['index.html','version.json','sw.js','manifest.json','ta-pro.js','vercel.json','package.json','public.html','api/**','.well-known/**','.github/workflows/deploy-vercel.yml']
-            workflow_dispatch:
-            jobs:
-              deploy:
-                  runs-on: ubuntu-latest
-                      steps:
-                            - uses: actions/checkout@v4
-                                  - name: Fetch PWA icons from production
-                                          run: |
-                                                    curl -fsSL -o icon-192.png https://zx-assistant-thigo3.vercel.app/icon-192.png
-                                                              curl -fsSL -o icon-512.png https://zx-assistant-thigo3.vercel.app/icon-512.png
-                                                                    - uses: amondnet/vercel-action@v25
-                                                                            with:
-                                                                                      vercel-token: ${{ secrets.VERCEL_TOKEN }}
-                                                                                                vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-                                                                                                          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-                                                                                                                    vercel-args: --prod
-                                                                                                                              working-directory: ./
-                                                                                                                              
+    branches: [main]
+    paths: ['index.html','version.json','sw.js','manifest.json','ta-pro.js','vercel.json','package.json','public.html','api/**','.well-known/**','.github/workflows/deploy-vercel.yml']
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch PWA icons from production
+        run: |
+          curl -fsSL -o icon-192.png https://zx-assistant-thigo3.vercel.app/icon-192.png
+          curl -fsSL -o icon-512.png https://zx-assistant-thigo3.vercel.app/icon-512.png
+      - uses: amondnet/vercel-action@v25
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          vercel-args: --prod
+          working-directory: ./
