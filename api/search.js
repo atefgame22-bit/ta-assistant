@@ -2,6 +2,7 @@ import t from "crypto";
 import { geminiGenerate as _gem } from "./_gemini.js";
 import { GRANT_MARK, sanitizeName, nextVersionName, probeMp4, listStorage, putStorage, getStorageText, hubPost, pubUrl } from "./_grant.js";
 import { VAULT_MARK, WEBTASK_MARK, SKILLS_MARK, VAULT_FILE, validateVaultDoc, parsePageStructure, planSteps, isCredentialField, matchRecipes, makeRecipe, memReadJson, memWriteJson } from "./_vault.js";
+import { WORK_MARK, TRANSLATE_MARK, SURVEY_MARK, translatePrompt, splitBatch, mergeGlossary, planPrompt, parsePlan, stepPrompt, workReportMd, surveyPrompt, SURVEY_BOUNDARY } from "./_work.js";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
@@ -162,6 +163,86 @@ export default async function e(req,s){
       const okW = await memWriteJson("recipes.json", recipes.slice(0, 100), "T_a recipe save");
       return s.json({ ok: okW, mark: SKILLS_MARK, recipe: dup || incoming, count: recipes.length });
     } catch (e) { return s.status(502).json({ error: "حفظ المهارة فشل" }); }
+  }
+  const _gemText = async (prompt, maxTokens) => { const r = await _gem({ body: { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: maxTokens || 2000 } }, timeoutMs: 40000 }); return (r && r.text || "").trim(); };
+  // ---- ta-work-v1: translation studio + work runner + survey co-pilot ----
+  if ("glossary_get" === o) {
+    const g = await memReadJson("glossary.json", []);
+    return s.json({ ok: true, mark: TRANSLATE_MARK, glossary: g });
+  }
+  if ("glossary_put" === o) {
+    try {
+      const g = mergeGlossary(await memReadJson("glossary.json", []), _b.add || []);
+      const okW = await memWriteJson("glossary.json", g, "T_a glossary update");
+      return s.json({ ok: okW, mark: TRANSLATE_MARK, glossary: g });
+    } catch (e) { return s.status(502).json({ error: "حفظ المصطلحات فشل" }); }
+  }
+  if ("translate" === o) {
+    try {
+      const text = String(_b.text || "").slice(0, 12000);
+      if (!text.trim()) return s.status(400).json({ error: "مفيش نص" });
+      const glossary = await memReadJson("glossary.json", []);
+      const parts = _b.batch ? splitBatch(text) : [text];
+      const out = [];
+      for (const p of parts) {
+        out.push({ src: p, dst: await _gemText(translatePrompt(p, String(_b.from || "en"), String(_b.to || "ar"), glossary), 3000) });
+      }
+      return s.json({ ok: true, mark: TRANSLATE_MARK, parts: out, glossaryUsed: glossary.length });
+    } catch (e) { return s.status(502).json({ error: "الترجمة فشلت: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("translate_export" === o) {
+    try {
+      const name = "ta_translation_" + Date.now().toString(36) + ".md";
+      const md = "# ترجمة T_a\n\n" + (_b.parts || []).map((p, i) => "## جزء " + (i + 1) + "\n\n**الأصل:**\n" + p.src + "\n\n**الترجمة:**\n" + p.dst).join("\n\n---\n\n");
+      const okP = await putStorage(name, md, "text/markdown");
+      if (!okP) return s.status(502).json({ error: "التصدير فشل" });
+      return s.json({ ok: true, mark: TRANSLATE_MARK, url: pubUrl(name), name });
+    } catch (e) { return s.status(502).json({ error: "التصدير فشل" }); }
+  }
+  if ("work_run" === o) {
+    try {
+      const task = String(_b.task || "").slice(0, 2000);
+      if (!task.trim()) return s.status(400).json({ error: "مفيش مهمة" });
+      const plan = parsePlan(await _gemText(planPrompt(task), 1500));
+      if (!plan) return s.status(502).json({ error: "ما قدرتش أعمل خطة — وضّح المهمة أكتر" });
+      const glossary = await memReadJson("glossary.json", []);
+      const results = [];
+      for (const step of plan.steps) {
+        try {
+          if (step.kind === "translate") {
+            const _o = await _gemText(translatePrompt(step.input, "en", "ar", glossary), 3000);
+            results.push({ kind: step.kind, ok: !!_o, output: _o });
+          } else if (step.kind === "summarize_url" || step.kind === "web_read") {
+            const u = new URL(step.input.trim());
+            if ("https:" !== u.protocol || blockedHost(u.hostname.toLowerCase())) throw new Error("رابط غير مسموح");
+            const res = await tfetch(u.toString(), { headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36" }, redirect: "follow" }, 10000);
+            const structure = parsePageStructure((await res.text()).slice(0, 400000), u.toString());
+            if (step.kind === "web_read") results.push({ kind: step.kind, ok: true, output: structure.title + "\n" + structure.text.slice(0, 2500) });
+            else { const _o = await _gemText("لخّص المحتوى ده بالعربي في نقاط واضحة:\n" + structure.text.slice(0, 5000), 1500); results.push({ kind: step.kind, ok: !!_o, output: _o }); }
+          } else {
+            const _o = await _gemText(stepPrompt(step, task), 3000);
+            results.push({ kind: step.kind, ok: !!_o, output: _o });
+          }
+        } catch (e) { results.push({ kind: step.kind, ok: false, error: String(e.message || e).slice(0, 200) }); }
+      }
+      const md = workReportMd(task, plan, results);
+      const name = "ta_work_" + Date.now().toString(36) + ".md";
+      const okP = await putStorage(name, md, "text/markdown");
+      const log = await memReadJson("webtasks.json", []);
+      log.unshift({ at: new Date().toISOString(), url: "", task: "شغل: " + task.slice(0, 150), result: okP ? pubUrl(name) : "تقرير ما اترفعش", ok: results.every(x => x.ok) });
+      await memWriteJson("webtasks.json", log.slice(0, 200), "T_a work log");
+      return s.json({ ok: true, mark: WORK_MARK, plan, results, reportUrl: okP ? pubUrl(name) : null });
+    } catch (e) { return s.status(502).json({ error: "تشغيل الشغل فشل: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("survey_help" === o) {
+    // Co-pilot ONLY: translate + explain + analyze. No auto-answer, no submit.
+    try {
+      const q = String(_b.question || "").slice(0, 4000);
+      if (!q.trim()) return s.status(400).json({ error: "مفيش سؤال" });
+      const help = await _gemText(surveyPrompt(q, String(_b.options || "")), 2500);
+      if (!help) return s.status(502).json({ error: "المساعدة فشلت" });
+      return s.json({ ok: true, mark: SURVEY_MARK, help, boundary: SURVEY_BOUNDARY });
+    } catch (e) { return s.status(502).json({ error: "المساعدة فشلت" }); }
   }
   if("fetch_url"===o){
     try{
