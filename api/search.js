@@ -3,6 +3,8 @@ import { geminiGenerate as _gem } from "./_gemini.js";
 import { GRANT_MARK, sanitizeName, nextVersionName, probeMp4, listStorage, putStorage, getStorageText, hubPost, pubUrl } from "./_grant.js";
 import { VAULT_MARK, WEBTASK_MARK, SKILLS_MARK, VAULT_FILE, validateVaultDoc, parsePageStructure, planSteps, isCredentialField, matchRecipes, makeRecipe, memReadJson, memWriteJson } from "./_vault.js";
 import { WORK_MARK, TRANSLATE_MARK, SURVEY_MARK, translatePrompt, splitBatch, mergeGlossary, planPrompt, parsePlan, stepPrompt, workReportMd, surveyPrompt, SURVEY_BOUNDARY } from "./_work.js";
+import { TRANSLATE_FALLBACK_MARK, CONTENT_MGR_MARK, AUTOMATION_MARK, SCRIPTS_MARK, translateWithFallback, searchFiles, isOwnTaFile, sanitizeContentName, copyStorage, deleteStorage, normalizeSchedule, dueSchedules, markRan, cairoParts, normalizeScript, scriptLogEntry } from "./_extras.js";
+import { SENTIMENT_MARK, ERRORLOG_MARK, SEO_MARK, GA4_MARK, STORIES_MARK, ERRORS_FILE, splitComments, sentimentPrompt, parseSentiment, extractComments, findContinuation, appendErrors, seoPrompt, parseSeo, validGa4Id, ga4Snippet, normalizeStory, searchStories, retentionSummary, retentionPrompt, normalizeAbTest, signShare, verifyShare, thumbSeoPrompt, parseThumbSeo, trackAggregate, analyticsSummary, normalizeSubscriber, vapidGenerate, vapidJwt, encryptPushPayload, sendMailSmtp} from "./_extras2.js";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
@@ -54,11 +56,50 @@ function blockedHost(e){
   return false;
 }
 export default async function e(req,s){
+  if ("GET" === req.method && req.query && (req.query.action === "story_search_public" || req.query.action === "rss_feed")) { let stories = []; try { const t = await getStorageText("stories.json", 900000); stories = t ? (JSON.parse(t).stories || []) : []; } catch (e) {} const pub = stories.filter(x => x.status === "published"); if (req.query.action === "rss_feed") { const esc = v => String(v || "").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])); const items = pub.map(x => "<item><title>" + esc(x.title) + "</title><link>" + esc(x.links && x.links.youtube || "") + "</link><guid>" + esc(x.id) + "</guid><pubDate>" + new Date(x.updatedAt || Date.now()).toUTCString() + "</pubDate><description>" + esc(String(x.script || "").slice(0, 200)) + "</description></item>").join(""); s.writeHead(200, { "Content-Type": "application/rss+xml; charset=utf-8" }); return s.end('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>بطاطس | حكايات</title><link>https://zx-assistant-thigo3.vercel.app</link><description>قصص بطاطس المنشورة</description>' + items + "</channel></rss>"); } const q = String(req.query.q || "").toLowerCase(); const res = pub.filter(x => !q || (x.title + " " + (x.script || "")).toLowerCase().includes(q)).map(x => ({ title: x.title, youtube: x.links && x.links.youtube || "", views: x.viewsLog && x.viewsLog.length ? x.viewsLog[x.viewsLog.length - 1].views : 0 })); return s.json({ ok: true, mark: "ta-storysearch-v1", results: res }); }
+  if ("GET" === req.method && req.query && req.query.action === "short_go") { const code = String(req.query.c || "").replace(/[^a-zA-Z0-9]/g, ""); let doc = { links: [] }; try { const t = await getStorageText("shortlinks.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} const link = (doc.links || []).find(x => x.code === code); if (!link) return s.status(404).json({ error: "الرابط مش موجود" }); link.clicks = (link.clicks || 0) + 1; await _putUpsert("shortlinks.json", JSON.stringify(doc)).catch(() => {}); s.writeHead(302, { Location: link.url }); return s.end(); }
+  if ("GET" === req.method && req.query && req.query.action === "share_get") { const f = String(req.query.f || "").replace(/[^a-zA-Z0-9_.-]/g, ""); if (!verifyShare(f, req.query.exp, req.query.sig, process.env.SUPABASE_KEY || "ta")) return s.status(403).json({ error: "الرابط منتهي أو غير صالح" }); s.writeHead(302, { Location: process.env.SUPABASE_URL + "/storage/v1/object/public/room-files/chat/" + f }); return s.end(); }
+  const _pubAct = (req.body && req.body.action) || (req.query && req.query.action) || "";
+  if ("GET" === req.method && (req.query.action === "newsletter_confirm" || req.query.action === "newsletter_unsubscribe")) {
+    try {
+      const doc = await memReadJson("newsletter.json", { subscribers: [] });
+      const tok = String(req.query.token || "");
+      const sub = (doc.subscribers || []).find(x => x.token === tok);
+      if (!sub) return s.status(404).send("الرابط غير صالح");
+      if (req.query.action === "newsletter_confirm") { sub.confirmed = true; sub.confirmedAt = new Date().toISOString(); sub.dripStage = 0; await memWriteJson("newsletter.json", doc); return s.status(200).send("✓ تم تأكيد اشتراكك في نشرة بطاطس"); }
+      doc.subscribers = doc.subscribers.filter(x => x.token !== tok); await memWriteJson("newsletter.json", doc); return s.status(200).send("تم إلغاء اشتراكك");
+    } catch (e) { return s.status(502).send("فشل"); }
+  }
+  globalThis.__taRate = globalThis.__taRate || new Map();
+  const _rlKey = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() + ":" + _pubAct;
+  const _rlNow = Date.now();
+  const _rlWin = (globalThis.__taRate.get(_rlKey) || []).filter(t => _rlNow - t < 60000);
+  const _rlLimit = _pubAct === "track_event" ? 120 : _pubAct === "banner_public" || _pubAct === "meeting_slots" || _pubAct === "survey_get_public" ? 60 : 8;
+  if (_pubAct && _rlWin.length >= _rlLimit) { try { const _sev = await memReadJson("security_events.json", []); _sev.unshift({ at: new Date().toISOString(), kind: "rate_limit", detail: _pubAct }); await memWriteJson("security_events.json", _sev.slice(0, 200)); if (_rlWin.length === _rlLimit) await hubPost("🛡️ تنبيه أمان: إساءة استخدام متكررة على " + _pubAct + " — اتحجبت الطلبات").catch(() => {}); } catch (e) {} return s.status(429).json({ error: "طلبات كتير — استنى دقيقة" }); }
+  if (_pubAct) { _rlWin.push(_rlNow); globalThis.__taRate.set(_rlKey, _rlWin); }
+  if ("track_event" === _pubAct) { try { let doc = await memReadJson("analytics.json", { days: {} }); doc = trackAggregate(doc, { type: req.body.type, page: req.body.page, referrer: req.body.referrer, story: req.body.story, gx: req.body.gx, gy: req.body.gy }); await memWriteJson("analytics.json", doc); return s.json({ ok: true }); } catch (e) { return s.json({ ok: false }); } }
+  if ("banner_public" === _pubAct) { const doc = await memReadJson("banners.json", { banners: [] }); const now = Date.now(); const active = (doc.banners || []).filter(b => b.enabled && (!b.start || Date.parse(b.start) <= now) && (!b.end || Date.parse(b.end) >= now)); return s.json({ ok: true, banners: active.map(b => ({ text: b.text, link: b.link, kind: b.kind })) }); }
+  if ("newsletter_subscribe" === _pubAct) { const sub = normalizeSubscriber({ email: req.body.email }); if (!sub) return s.status(400).json({ error: "إيميل غير صالح" }); const doc = await memReadJson("newsletter.json", { subscribers: [] }); if ((doc.subscribers || []).some(x => x.email === sub.email && x.confirmed)) return s.json({ ok: true, note: "مشترك بالفعل" }); sub.token = Math.random().toString(36).slice(2) + Date.now().toString(36); doc.subscribers = (doc.subscribers || []).filter(x => x.email !== sub.email); doc.subscribers.push(sub); await memWriteJson("newsletter.json", doc); const host = req.headers["x-forwarded-host"] || req.headers.host || ""; if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) await sendMailSmtp(process.env.GMAIL_USER, process.env.GMAIL_APP_PASSWORD, sub.email, "أكّد اشتراكك في نشرة بطاطس", "اضغط للتأكيد: https://" + host + "/api/search?action=newsletter_confirm&token=" + sub.token).catch(() => {}); return s.json({ ok: true, mark: "ta-newsletter-v1", note: "ابعتنا إيميل تأكيد — الاشتراك بيكمل بعد الضغط" }); }
+  if ("push_subscribe" === _pubAct) { const sub = req.body.subscription || {}; if (!sub.endpoint || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return s.status(400).json({ error: "اشتراك غير صالح" }); const doc = await memReadJson("push_subs.json", { subs: [] }); doc.subs = (doc.subs || []).filter(x => x.endpoint !== sub.endpoint); doc.subs.push({ endpoint: String(sub.endpoint).slice(0, 500), keys: { p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 100) } }); await memWriteJson("push_subs.json", doc); return s.json({ ok: true, mark: "ta-push-v1" }); }
+
+  if ("survey_get_public" === _pubAct || "survey_respond" === _pubAct || "meeting_slots" === _pubAct || "meeting_book" === _pubAct) {
+    try {
+      const _load = async (f) => { try { const t = await getStorageText(f, 900000); return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+      if ("survey_get_public" === _pubAct) { const doc = await _load("surveys.json"); const sv = (doc && doc.surveys || []).find(x => x.id === String((req.query && req.query.id) || (req.body && req.body.id) || "")); if (!sv || !sv.open) return s.status(404).json({ error: "الاستبيان مش متاح" }); return s.json({ ok: true, survey: { id: sv.id, title: sv.title, questions: sv.questions } }); }
+      if ("survey_respond" === _pubAct) { const doc = await _load("surveys.json") || { surveys: [] }; const sv = doc.surveys.find(x => x.id === String(req.body.id || "")); if (!sv || !sv.open) return s.status(404).json({ error: "الاستبيان مش متاح" }); sv.responses = sv.responses || []; sv.responses.push({ answers: (req.body.answers || []).slice(0, 20).map(a => String(a).slice(0, 200)), at: new Date().toISOString() }); await putStorage("surveys.json", JSON.stringify(doc), "application/json"); return s.json({ ok: true, mark: "ta-survey-v1", total: sv.responses.length }); }
+      if ("meeting_slots" === _pubAct) { const doc = await _load("meetings.json") || { availability: [], bookings: [] }; const booked = new Set((doc.bookings || []).map(x => x.slot)); return s.json({ ok: true, mark: "ta-meeting-v1", slots: (doc.availability || []).filter(x => !booked.has(x)) }); }
+      if ("meeting_book" === _pubAct) { const doc = await _load("meetings.json") || { availability: [], bookings: [] }; const slot = String(req.body.slot || ""); const name = String(req.body.name || "").slice(0, 80); if (!slot || !name) return s.status(400).json({ error: "الاسم والموعد مطلوبين" }); if (!(doc.availability || []).includes(slot)) return s.status(400).json({ error: "الموعد مش متاح" }); if ((doc.bookings || []).some(x => x.slot === slot)) return s.status(409).json({ error: "الموعد اتحجز" }); doc.bookings = doc.bookings || []; doc.bookings.push({ slot, name, note: String(req.body.note || "").slice(0, 300), at: new Date().toISOString() }); await putStorage("meetings.json", JSON.stringify(doc), "application/json"); await hubPost("📅 حجز اجتماع جديد: " + name + " — " + slot).catch(() => {}); return s.json({ ok: true, mark: "ta-meeting-v1", booked: slot }); }
+    } catch (e) { return s.status(502).json({ error: "فشل" }); }
+  }
   if("POST"!==req.method) return s.status(405).json({error:"method"});
   const{token:r,query:a,action:o,url:n}=req.body||{};
   const i=[process.env.ACCESS_PIN,process.env.PIN_AMELIA,process.env.PIN_THIAGO].filter(Boolean);
   const c=[...["owner","amelia","thiago"].map(x=>t.createHmac("sha256",process.env.APP_SECRET||"zx").update("zx-role:"+x).digest("hex")),...i.map(x=>t.createHmac("sha256",process.env.APP_SECRET||"zx").update("zx-session:"+x).digest("hex"))].includes(r)?r:"__none__";
-  if(!r||r!==c) return s.status(401).json({error:"غير مصرّح"});
+  globalThis.__taLocks = globalThis.__taLocks || new Map();
+  const _ipH = t.createHash("sha256").update(String(req.headers["x-forwarded-for"] || "").split(",")[0].trim()).digest("hex").slice(0, 12);
+  const _lockUntil = globalThis.__taLocks.get(_ipH) || 0;
+  if (_lockUntil > Date.now()) return s.status(429).json({ error: "محاولات كتير فاشلة — استنى شوية وحاول تاني" });
+  if(!r||r!==c) { try { const _log = await memReadJson("login_log.json", []); _log.unshift({ at: new Date().toISOString(), ok: false, ip: _ipH }); const _recent = _log.filter(x => x.ip === _ipH && !x.ok && Date.now() - Date.parse(x.at) < 15 * 60000); if (_recent.length >= 5) { globalThis.__taLocks.set(_ipH, Date.now() + 15 * 60000); await hubPost("🔐 تنبيه أمان: 5 محاولات دخول فاشلة في T_a — اتقفلت المحاولات 15 دقيقة").catch(() => {}); } await memWriteJson("login_log.json", _log.slice(0, 200)); } catch (e) {} return s.status(401).json({error:"غير مصرّح"}); }
   // ---- ta-vault-v1 / ta-webtask-v1 / ta-skills-v1 (Teva order 2026-12-15 23:26 Cairo) ----
   const _ownerTok = t.createHmac("sha256", process.env.APP_SECRET || "zx").update("zx-role:owner").digest("hex");
   const _isOwner = r === _ownerTok;
@@ -185,9 +226,11 @@ export default async function e(req,s){
       const parts = _b.batch ? splitBatch(text) : [text];
       const out = [];
       for (const p of parts) {
-        out.push({ src: p, dst: await _gemText(translatePrompt(p, String(_b.from || "en"), String(_b.to || "ar"), glossary), 3000) });
+        const tr = await translateWithFallback(p, String(_b.from || "en"), String(_b.to || "ar"), { gemini: () => _gemText(translatePrompt(p, String(_b.from || "en"), String(_b.to || "ar"), glossary) + (_b.tone ? "\nنبرة الترجمة: " + String(_b.tone).slice(0, 60) + " — حافظ على المصطلحات الثابتة وراجع الاتساق قبل الإخراج." : ""), 3000) });
+        if (!tr.ok) return s.status(502).json({ error: tr.error, mark: TRANSLATE_FALLBACK_MARK });
+        out.push({ src: p, dst: tr.text, engine: tr.engine });
       }
-      return s.json({ ok: true, mark: TRANSLATE_MARK, parts: out, glossaryUsed: glossary.length });
+      return s.json({ ok: true, mark: TRANSLATE_FALLBACK_MARK, parts: out, glossaryUsed: glossary.length });
     } catch (e) { return s.status(502).json({ error: "الترجمة فشلت: " + String(e.message || e).slice(0, 120) }); }
   }
   if ("translate_export" === o) {
@@ -243,6 +286,621 @@ export default async function e(req,s){
       if (!help) return s.status(502).json({ error: "المساعدة فشلت" });
       return s.json({ ok: true, mark: SURVEY_MARK, help, boundary: SURVEY_BOUNDARY });
     } catch (e) { return s.status(502).json({ error: "المساعدة فشلت" }); }
+  }
+
+  // ---- extras 2026-12-15 23:46/23:47: content mgr, automation, scripts, sentiment, seo, errorlog, ga4, stories ----
+
+  const _putUpsert = async (name, body, ct) => {
+    const { url, key } = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_KEY };
+    const r = await fetch(url + "/storage/v1/object/room-files/chat/" + name, { method: "POST", headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": ct || "application/json", "x-upsert": "true" }, body, signal: AbortSignal.timeout(30000) });
+    return r.ok;
+  };
+  const _readStories = async () => { try { const a = JSON.parse((await getStorageText("stories.json", 900000)) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
+  const _ytSearch = async q => {
+    const r = await tfetch("https://www.youtube.com/youtubei/v1/search?key=" + encodeURIComponent(await ytKey()), { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" }, body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20250101.00.00", hl: "ar", gl: "EG" } }, query: q }) }, 9000);
+    const j = await r.json().catch(() => ({})); const items = []; const seen = new Set();
+    const walk = x => { if (!x || typeof x !== "object" || items.length >= 10) return; const v = x.videoRenderer; if (v && v.videoId && !seen.has(v.videoId)) { seen.add(v.videoId); const run = o2 => ((o2 && o2.runs) || []).map(y => y.text).join(""); items.push({ id: v.videoId, title: run(v.title).slice(0, 160), channel: run(v.ownerText || v.longBylineText).slice(0, 80), views: run(v.viewCountText).slice(0, 40), url: "https://www.youtube.com/watch?v=" + v.videoId }); } for (const k in x) walk(x[k]); };
+    walk(j); return items;
+  };
+  if ("content_list" === o) {
+    try { const files = await listStorage(300); return s.json({ ok: true, mark: CONTENT_MGR_MARK, files: searchFiles(files, _b.q || ""), count: files.length }); }
+    catch (e) { return s.status(502).json({ error: "قائمة المحتوى فشلت" }); }
+  }
+  if ("content_preview" === o) {
+    try {
+      const name = sanitizeContentName(_b.name || ""); if (!name) return s.status(400).json({ error: "اسم ملف غير صالح" });
+      const kind = /\.(png|jpe?g|gif|webp|svg)$/i.test(name) ? "image" : "text";
+      if (kind === "image") return s.json({ ok: true, mark: CONTENT_MGR_MARK, kind, url: pubUrl(name) });
+      const txt = await getStorageText(name, 60000);
+      if (txt == null) return s.status(404).json({ error: "الملف مش موجود أو مش نصي" });
+      return s.json({ ok: true, mark: CONTENT_MGR_MARK, kind, text: txt, url: pubUrl(name) });
+    } catch (e) { return s.status(502).json({ error: "المعاينة فشلت" }); }
+  }
+  if ("content_rename" === o) {
+    try {
+      const src = sanitizeContentName(_b.name || ""), dst = sanitizeContentName(_b.newName || "");
+      if (!src || !dst || src === dst) return s.status(400).json({ error: "أسماء غير صالحة" });
+      const okC = await copyStorage(src, dst); if (!okC) return s.status(502).json({ error: "النسخ فشل" });
+      let removed = false; if (isOwnTaFile(src)) removed = await deleteStorage(src);
+      return s.json({ ok: true, mark: CONTENT_MGR_MARK, from: src, to: dst, url: pubUrl(dst), originalRemoved: removed, note: removed ? "اتنسخ واتشال الأصل (ملف T_a)" : "اتعملت نسخة بالاسم الجديد — الأصل فضل مكانه لأنه مش ملف T_a" });
+    } catch (e) { return s.status(502).json({ error: "إعادة التسمية فشلت" }); }
+  }
+  if ("content_delete" === o) {
+    try {
+      const name = sanitizeContentName(_b.name || "");
+      if (!name || !isOwnTaFile(name)) return s.status(403).json({ error: "الحذف لملفات T_a بس (ta_*) — باقي الملفات محمية" });
+      const okD = await deleteStorage(name);
+      return s.json({ ok: okD, mark: CONTENT_MGR_MARK, name });
+    } catch (e) { return s.status(502).json({ error: "الحذف فشل" }); }
+  }
+  if ("auto_get" === o) {
+    const schedules = await memReadJson("automations.json", []);
+    const state = await memReadJson("automation-state.json", {});
+    return s.json({ ok: true, mark: AUTOMATION_MARK, schedules, state, cairo: cairoParts(Date.now()) });
+  }
+  if ("auto_put" === o) {
+    try {
+      const list = (_b.schedules || []).map(normalizeSchedule).filter(Boolean).slice(0, 20);
+      const okW = await memWriteJson("automations.json", list, "T_a automations update");
+      return s.json({ ok: okW, mark: AUTOMATION_MARK, schedules: list });
+    } catch (e) { return s.status(502).json({ error: "حفظ الأتمتة فشل" }); }
+  }
+  if ("auto_run" === o) {
+    try {
+      const schedules = await memReadJson("automations.json", []);
+      let state = await memReadJson("automation-state.json", {});
+      const due = _b.forceId ? schedules.filter(x => x.id === _b.forceId).map(x => ({ ...x, _day: cairoParts(Date.now()).day })) : dueSchedules(schedules, state, Date.now());
+      const ran = [];
+      for (const sc of due) {
+        try {
+          let detail = "";
+          if (sc.type === "hub_summary") {
+            const recent = await hubRecent(30);
+            const txt = await _gemText("لخّص آخر رسائل غرفة الفريق دي في نقاط قصيرة بالعربي:\n" + recent.slice(0, 20).map(m => m.sender + ": " + String(m.body || "").slice(0, 200)).join("\n"), 1200);
+            const hp = await hubPost("🤖 ملخص أتمتة T_a:\n" + (txt || "مفيش رسائل جديدة")); detail = "hub:" + (hp.id || "?");
+          } else if (sc.type === "translate_batch") {
+            const parts = splitBatch(sc.input); const out = [];
+            for (const p of parts) { const tr = await translateWithFallback(p, sc.from, sc.to, { gemini: () => _gemText(translatePrompt(p, sc.from, sc.to, []), 3000) }); out.push(tr.ok ? tr.text : ""); }
+            const name = "ta_translation_auto_" + Date.now().toString(36) + ".md";
+            const up = await putStorage(name, "# ترجمة أتمتة\n\n" + out.join("\n\n"), "text/markdown"); detail = up && up.ok ? pubUrl(name) : "رفع فشل";
+          } else if (sc.type === "content_pack") {
+            const txt = await _gemText("اعمل حزمة تغليف لشورت قصصي مصري من الملخص ده: عنوان يفتح فضول من غير حرق النهاية، وصف ينتهي بسؤال تعليق، تعليق مثبت، هاشتاجات، وسطر إفصاح ذكاء اصطناعي:\n" + sc.input, 2000);
+            const name = "ta_pack_auto_" + Date.now().toString(36) + ".md";
+            const up = await putStorage(name, txt || "", "text/markdown"); detail = up && up.ok ? pubUrl(name) : "رفع فشل";
+          } else if (sc.type === "competitor_scan") {
+            const items = await _ytSearch(sc.input || "قصص عربية قصيرة شورتس");
+            const name = "ta_digest_auto_" + Date.now().toString(36) + ".json";
+            const up = await putStorage(name, JSON.stringify({ at: new Date().toISOString(), results: items }, null, 2), "application/json"); detail = up && up.ok ? pubUrl(name) : "رفع فشل";
+          }
+          state = markRan(state, sc.id, sc._day); ran.push({ id: sc.id, ok: true, detail });
+        } catch (e) { ran.push({ id: sc.id, ok: false, error: String(e.message || e).slice(0, 120) }); }
+      }
+      await memWriteJson("automation-state.json", state, "T_a automation state");
+      return s.json({ ok: true, mark: AUTOMATION_MARK, ran, due: due.length });
+    } catch (e) { return s.status(502).json({ error: "تشغيل الأتمتة فشل" }); }
+  }
+  if ("scripts_get" === o) {
+    const scripts = await memReadJson("scripts.json", []);
+    const logs = await memReadJson("script-logs.json", []);
+    return s.json({ ok: true, mark: SCRIPTS_MARK, scripts, logs: logs.slice(0, 20) });
+  }
+  if ("scripts_put" === o) {
+    try {
+      let scripts = await memReadJson("scripts.json", []);
+      if (_b.deleteId) scripts = scripts.filter(x => x.id !== _b.deleteId);
+      else { const sc = normalizeScript(_b.script); if (!sc) return s.status(400).json({ error: "سكربت فاضي" }); const i = scripts.findIndex(x => x.id === sc.id); if (i >= 0) scripts[i] = sc; else scripts.unshift(sc); }
+      const okW = await memWriteJson("scripts.json", scripts.slice(0, 50), "T_a scripts update");
+      return s.json({ ok: okW, mark: SCRIPTS_MARK, scripts });
+    } catch (e) { return s.status(502).json({ error: "حفظ السكربت فشل" }); }
+  }
+  if ("scripts_log" === o) {
+    try {
+      const logs = await memReadJson("script-logs.json", []);
+      logs.unshift(scriptLogEntry(_b.script || {}, _b.output || "", _b.ok));
+      const okW = await memWriteJson("script-logs.json", logs.slice(0, 100), "T_a script log");
+      return s.json({ ok: okW, mark: SCRIPTS_MARK });
+    } catch (e) { return s.status(502).json({ error: "تسجيل التشغيل فشل" }); }
+  }
+  if ("sentiment" === o) {
+    try {
+      let comments = splitComments(_b.comments || "");
+      let fetched = 0;
+      if (!comments.length && (_b.url || n)) {
+        const idm = String(_b.url || n).match(/(?:v=|youtu\.be\/|shorts\/|^)([\w-]{11})/); const vid = idm ? idm[1] : "";
+        if (vid) {
+          const nx = await tfetch("https://www.youtube.com/youtubei/v1/next?key=" + encodeURIComponent(await ytKey()), { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" }, body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20250101.00.00", hl: "ar", gl: "EG" } }, videoId: vid }) }, 10000).then(x => x.json()).catch(() => ({}));
+          const tok = findContinuation(nx);
+          if (tok) {
+            const cj = await tfetch("https://www.youtube.com/youtubei/v1/next?key=" + encodeURIComponent(await ytKey()), { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" }, body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20250101.00.00", hl: "ar", gl: "EG" } }, continuation: tok }) }, 10000).then(x => x.json()).catch(() => ({}));
+            comments = extractComments(cj); fetched = comments.length;
+          }
+        }
+        if (!comments.length) return s.status(502).json({ error: "ما قدرتش أجيب تعليقات من يوتيوب (ممكن تكون مقفولة أو محجوبة) — الصق التعليقات بنفسك وأنا أحللها", mark: SENTIMENT_MARK });
+      }
+      if (!comments.length) return s.status(400).json({ error: "الصق تعليقات أو حط رابط فيديو" });
+      const parsed = parseSentiment(await _gemText(sentimentPrompt(comments), 2500), comments.length);
+      if (!parsed) return s.status(502).json({ error: "التحليل فشل — جرّب تاني" });
+      return s.json({ ok: true, mark: SENTIMENT_MARK, total: comments.length, fetched, ...parsed });
+    } catch (e) { return s.status(502).json({ error: "تحليل المشاعر فشل" }); }
+  }
+  if ("seo_analyze" === o) {
+    try {
+      const topic = String(_b.topic || a || "").trim(); if (!topic) return s.status(400).json({ error: "اكتب الموضوع" });
+      const yt = await _ytSearch(topic + " شورتس");
+      const ddg = await tfetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(topic), { headers: { "User-Agent": "Mozilla/5.0", "Accept-Language": "ar,en;q=0.8" } }, 7000).then(x => x.text()).catch(() => "");
+      const webTitles = [...ddg.matchAll(/result__a[^>]*>([^<]+)</g)].map(m => dec(m[1]).trim()).filter(Boolean).slice(0, 6);
+      const parsed = parseSeo(await _gemText(seoPrompt(topic, yt.map(x => x.title), webTitles), 2000));
+      if (!parsed) return s.status(502).json({ error: "التحليل فشل — جرّب تاني" });
+      return s.json({ ok: true, mark: SEO_MARK, topic, competitors: yt, webTitles, ...parsed });
+    } catch (e) { return s.status(502).json({ error: "محلل العناوين فشل" }); }
+  }
+  if ("errors_put" === o) {
+    try {
+      const existing = JSON.parse((await getStorageText(ERRORS_FILE, 300000)) || "[]");
+      const merged = appendErrors(Array.isArray(existing) ? existing : [], _b.errors || []);
+      const upOk = await _putUpsert(ERRORS_FILE, JSON.stringify(merged));
+      try { const counts = {}; merged.forEach(e => { const k = String(e.message || "").slice(0, 120); counts[k] = (counts[k] || 0) + 1; }); const hot = Object.keys(counts).filter(k => counts[k] >= 3); if (hot.length) { const alerted = await memReadJson("error-alerts.json", {}); const today = new Date().toISOString().slice(0, 10); const fresh = hot.filter(k => alerted[k] !== today); if (fresh.length) { await hubPost("🐞 تنبيه أخطاء متكررة في T_a:\n" + fresh.map(k => "• " + k + " (" + counts[k] + " مرات)").join("\n")).catch(() => {}); fresh.forEach(k => alerted[k] = today); await memWriteJson("error-alerts.json", alerted); } } } catch (e) {}
+      return s.json({ ok: upOk, mark: ERRORLOG_MARK, count: merged.length });
+    } catch (e) { return s.status(502).json({ error: "حفظ الأخطاء فشل" }); }
+  }
+  if ("errors_get" === o) {
+    try { const arr = JSON.parse((await getStorageText(ERRORS_FILE, 300000)) || "[]"); return s.json({ ok: true, mark: ERRORLOG_MARK, errors: (Array.isArray(arr) ? arr : []).slice(0, 100) }); }
+    catch (e) { return s.json({ ok: true, mark: ERRORLOG_MARK, errors: [] }); }
+  }
+  if ("ga4_get" === o) {
+    const cfg = await memReadJson("ga4.json", {});
+    return s.json({ ok: true, mark: GA4_MARK, ga4Id: cfg.ga4Id || "", ga4PropertyId: cfg.ga4PropertyId || "" });
+  }
+  if ("ga4_put" === o) {
+    if (!_isOwner) return s.status(403).json({ error: "إعداد GA4 لصاحب الحساب بس" });
+    const id = String(_b.ga4Id || "").trim().toUpperCase();
+    if (id && !validGa4Id(id)) return s.status(400).json({ error: "رقم القياس شكله G-XXXXXXXXXX" });
+    const okW = await memWriteJson("ga4.json", { ga4Id: id }, "T_a GA4 setting");
+    return s.json({ ok: okW, mark: GA4_MARK, ga4Id: id, snippet: id ? ga4Snippet(id) : "" });
+  }
+  if ("stories_get" === o) {
+    const stories = await _readStories();
+    return s.json({ ok: true, mark: STORIES_MARK, stories: searchStories(stories, _b.q || "", _b.status || ""), total: stories.length });
+  }
+  if ("stories_put" === o) {
+    try {
+      let stories = await _readStories();
+      if (_b.deleteId) stories = stories.filter(x => x.id !== _b.deleteId);
+      else { const st = normalizeStory(_b.story); if (!st) return s.status(400).json({ error: "العنوان مطلوب" }); const i = stories.findIndex(x => x.id === st.id); const wasPublished = i >= 0 && stories[i].status === "published"; const prevStatus = i >= 0 ? stories[i].status : null; if (i >= 0) stories[i] = st; else stories.unshift(st); if (prevStatus && prevStatus !== st.status && st.status !== "published") { await hubPost("🔄 مرحلة جديدة: «" + st.title + "» — " + prevStatus + " ← " + st.status).catch(() => {}); try { if (process.env.TELEGRAM_BOT_TOKEN) { const cfg = await memReadJson("telegram.json", {}); if (cfg.channelId) await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cfg.channelId, text: "🔄 «" + st.title + "» وصلت مرحلة: " + st.status }) }, 8000); } } catch (e) {} }
+        if (st.status === "published" && !wasPublished) {
+          const linkTxt = [st.links.youtube, st.links.tiktok, st.links.facebook].filter(Boolean).join("\n");
+          await hubPost("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")); try { const _esc = v => String(v || "").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])); const _items = stories.filter(x => x.status === "published").map(x => "<item><title>" + _esc(x.title) + "</title><link>" + _esc(x.links && x.links.youtube || "") + "</link><guid>" + _esc(x.id) + "</guid><pubDate>" + new Date(x.updatedAt || Date.now()).toUTCString() + "</pubDate></item>").join(""); await _putUpsert("feed.xml", '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>بطاطس | حكايات</title><link>https://zx-assistant-thigo3.vercel.app</link><description>قصص بطاطس المنشورة</description>' + _items + "</channel></rss>", "application/rss+xml"); } catch (e) {} try { if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) { const _ps = await memReadJson("push_subs.json", { subs: [] }); const _payload = JSON.stringify({ title: "قصة جديدة من بطاطس", body: st.title, url: st.links.youtube || "" }); for (const _sub of (_ps.subs || []).slice(0, 100)) { try { const _jwt = vapidJwt(_sub.endpoint, "mailto:" + (process.env.GMAIL_USER || "ta@batatas.local"), process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY); const _enc = encryptPushPayload(_payload, _sub.keys.p256dh, _sub.keys.auth); await fetch(_sub.endpoint, { method: "POST", headers: { Authorization: "vapid t=" + _jwt + ", k=" + process.env.VAPID_PUBLIC_KEY, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400" }, body: _enc }); } catch (e) {} } } } catch (e) {}
+          try {
+            if (process.env.TELEGRAM_BOT_TOKEN) {
+              const cfg = await memReadJson("telegram.json", {});
+              if (cfg.channelId) await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cfg.channelId, text: "🎉 قصة جديدة من بطاطس: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "") }) }, 8000);
+            }
+          } catch {}
+        } }
+      const okW = await _putUpsert("stories.json", JSON.stringify(stories.slice(0, 200), null, 2));
+      return s.json({ ok: okW, mark: STORIES_MARK, stories });
+    } catch (e) { return s.status(502).json({ error: "حفظ القصة فشل" }); }
+  }
+
+  if ("image_gen" === o) {
+    try {
+      const prompt = String(_b.prompt || "").slice(0, 1500); if (!prompt.trim()) return s.status(400).json({ error: "اكتب وصف الصورة" });
+      const preset = String(_b.preset || "9:16");
+      const full = prompt + (preset === "9:16" ? ". Vertical 9:16 portrait composition, cinematic lighting, no text, no watermark." : preset === "16:9" ? ". Wide 16:9 composition, cinematic lighting, no text, no watermark." : ". Square composition, no text, no watermark.");
+      const r = await _gem({ model: "gemini-2.5-flash-image", body: { contents: [{ parts: [{ text: full }] }], generationConfig: { responseModalities: ["IMAGE"] } }, timeoutMs: 60000 });
+      const parts = (r && r.json && r.json.candidates && r.json.candidates[0] && r.json.candidates[0].content && r.json.candidates[0].content.parts) || [];
+      const img = parts.find(p => p.inlineData && p.inlineData.data);
+      if (!img) return s.status(502).json({ error: "توليد الصورة فشل — جرّب وصف تاني", mark: "ta-imagegen-v1" });
+      const name = "ta_image_" + Date.now().toString(36) + ".png";
+      const up = await putStorage(name, Buffer.from(img.inlineData.data, "base64"), img.inlineData.mimeType || "image/png");
+      if (!up || !up.ok) return s.status(502).json({ error: "حفظ الصورة فشل" });
+      return s.json({ ok: true, mark: "ta-imagegen-v1", name, url: pubUrl(name), preset });
+    } catch (e) { return s.status(502).json({ error: "توليد الصورة فشل" }); }
+  }
+  if ("social_checklist" === o) {
+    try {
+      const md = ["# قائمة مراجعة API للنشر الاجتماعي — بطاطس", "",
+        "النشر بالـAPI على فيسبوك وإنستجرام وتيك توك محتاج مراجعة تطبيق من كل منصة (App Review). دي الخطوات اللي تيفا يعملها لما يختار:",
+        "", "## Meta (فيسبوك + إنستجرام)",
+        "1. حساب مطور على developers.facebook.com بحساب تيفا الحقيقي.",
+        "2. إنشاء تطبيق + ربط صفحة بطاطس وحساب إنستجرام الاحترافي.",
+        "3. طلب صلاحيات: pages_manage_posts, pages_read_engagement, instagram_basic, instagram_content_publish.",
+        "4. فيديو شرح (screencast) لاستخدام الصلاحيات + سياسة خصوصية منشورة.",
+        "5. مراجعة Meta (أيام لأسابيع) — بعد القبول النشر بالـAPI يشتغل من T_a.",
+        "", "## TikTok",
+        "1. حساب مطور على developers.tiktok.com.",
+        "2. تطبيق + Login Kit + Content Posting API.",
+        "3. مراجعة TikTok للصلاحيات (video.publish) مع فيديو شرح.",
+        "", "## لحد ما المراجعة تخلص",
+        "- النشر اليدوي بحزم النسخ الجاهزة من لوحة «نشر اجتماعي» في T_a (تياغو الناشر).",
+        "- بوابة 9+ وكلمة تيفا ثابتة في كل الحالات.", ""].join("\n");
+      const name = "ta_social_api_review_checklist.md";
+      const okW = await _putUpsert(name, md, "text/markdown");
+      return s.json({ ok: okW, mark: "ta-social-v1", name, url: pubUrl(name), note: "النشر بالـAPI محتاج مراجعة تطبيق من المنصات — القائمة جاهزة لما تختار تبدأ" });
+    } catch (e) { return s.status(502).json({ error: "حفظ القائمة فشل" }); }
+  }
+  if ("ab_get" === o) { const tests = await memReadJson("abtests.json", []); return s.json({ ok: true, mark: "ta-abtest-v1", tests }); }
+if ("ab_put" === o) { let tests = await memReadJson("abtests.json", []); if (req.body.deleteId) tests = tests.filter(x => x.id !== req.body.deleteId); else { const nt = normalizeAbTest(req.body.test || {}); const i = tests.findIndex(x => x.id === nt.id); if (i >= 0) tests[i] = nt; else tests.unshift(nt); } await memWriteJson("abtests.json", tests.slice(0, 100)); return s.json({ ok: true, mark: "ta-abtest-v1", tests }); }
+if ("share_link" === o) { const name = String(req.body.name || "").replace(/[^a-zA-Z0-9_.-]/g, ""); if (!name) return s.status(400).json({ error: "اسم الملف مطلوب" }); const hours = [1, 24, 168].includes(+req.body.hours) ? +req.body.hours : 24; const exp = Math.floor(Date.now() / 1000) + hours * 3600; const sig = signShare(name, exp, process.env.SUPABASE_KEY || process.env.SB_KEY || "ta"); const host = req.headers["x-forwarded-host"] || req.headers.host || ""; return s.json({ ok: true, mark: "ta-sharelink-v1", url: "https://" + host + "/api/search?action=share_get&f=" + encodeURIComponent(name) + "&exp=" + exp + "&sig=" + sig, expiresAt: new Date(exp * 1000).toISOString(), note: "الرابط بيقف لوحده بعد " + hours + " ساعة" }); }
+if ("share_get" === o) { const f = String(req.query.f || "").replace(/[^a-zA-Z0-9_.-]/g, ""); if (!verifyShare(f, req.query.exp, req.query.sig, process.env.SUPABASE_KEY || process.env.SB_KEY || "ta")) return s.status(403).json({ error: "الرابط منتهي أو غير صالح" }); s.writeHead(302, { Location: process.env.SUPABASE_URL + "/storage/v1/object/public/room-files/chat/" + f }); return s.end(); }
+if ("places" === o) { const q = String(req.body.q || "").slice(0, 80); if (!q) return s.status(400).json({ error: "اكتب اسم المكان" }); const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(q) + "&count=6&language=ar&format=json").then(x => x.json()).catch(() => null); if (!r) return s.status(502).json({ error: "بحث الأماكن فشل" }); return s.json({ ok: true, mark: "ta-places-v1", places: (r.results || []).map(p => ({ name: p.name, admin: p.admin1 || "", country: p.country || "", lat: p.latitude, lon: p.longitude })) }); }
+if ("retention_suggest" === o) { const sum = retentionSummary(req.body.points || []); const sug = await _gemText(retentionPrompt(String(req.body.title || "فيديو"), sum, String(req.body.manual || "").slice(0, 500))).catch(() => ""); return s.json({ ok: true, mark: "ta-retention-v1", summary: sum, suggestions: sug || "تعذّر توليد الاقتراحات دلوقتي — الأرقام فوق جاهزة للقراءة" }); }
+if ("thumb_seo" === o) { const img = String(req.body.image || ""); if (!img) return s.status(400).json({ error: "الصورة مطلوبة" }); const _vr = await _gem({ body: { contents: [{ parts: [{ text: thumbSeoPrompt(String(req.body.title || "").slice(0, 150)) }, { inlineData: { mimeType: "image/png", data: img } }] }], generationConfig: { maxOutputTokens: 1200 } }, timeoutMs: 45000 }).catch(() => null); const out = _vr && _vr.text || ""; return s.json(Object.assign({ ok: true, mark: "ta-thumbseo-v1" }, parseThumbSeo(out))); }
+if ("weekly_plan" === o) { let stories = []; try { const _st = await getStorageText("stories.json", 900000); stories = _st ? (JSON.parse(_st).stories || []) : []; } catch (e) {} const queue = stories.filter(x => x.status !== "published"); const days = ["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة"]; const plan = []; let qi = 0; for (let dI = 0; dI < 7; dI++) { const dayStories = []; for (let k = 0; k < 5 && qi < queue.length; k++, qi++) dayStories.push(queue[qi].title); plan.push({ day: days[dI], shorts: dayStories, long: dI === 4 ? (queue[qi] ? queue[qi++].title : "فيديو طويل جديد") : null, times: { production: "09:00", review: "17:00", publish: "19:00" } }); } const text = plan.map(p => p.day + ": " + (p.shorts.join("، ") || "—") + (p.long ? " | طويل: " + p.long : "") + " (إنتاج " + p.times.production + "، مراجعة " + p.times.review + "، نشر " + p.times.publish + ")").join("\n"); if (req.body.toHub) await hubPost("📅 مخطط الأسبوع (T_a)\n" + text).catch(() => {}); return s.json({ ok: true, mark: "ta-weekplan-v1", plan, text, note: "الخطة من طابور قاعدة القصص — النشر بعد بوابة 9+ وكلمة تيفا" }); }
+if ("story_review" === o) { const sid = String(req.body.id || ""); let stories = []; try { const _st = await getStorageText("stories.json", 900000); stories = _st ? (JSON.parse(_st).stories || []) : []; } catch (e) {} const st = stories.find(x => x.id === sid); if (!st) return s.status(404).json({ error: "القصة مش موجودة" }); const verdict = req.body.verdict === "approve" ? "معتمدة ✅" : "محتاجة تعديل 🔧"; const note = String(req.body.note || "").slice(0, 1000); st.review = { verdict: req.body.verdict === "approve" ? "approved" : "changes", note, at: new Date().toISOString() }; await putStorage("stories.json", JSON.stringify({ stories }), "application/json").catch(() => {}); await hubPost("📝 مراجعة قصة: " + st.title + " — " + verdict + (note ? "\n" + note : "") + "\nالمرحلة: " + st.status + (st.ratings && st.ratings.final != null ? " — التقييم: " + st.ratings.final + "/10" : "")).catch(() => {}); return s.json({ ok: true, mark: "ta-storyreview-v1", story: st }); }
+if ("dialect_convert" === o) { const txt = String(req.body.text || "").slice(0, 4000); if (!txt) return s.status(400).json({ error: "النص مطلوب" }); const dir = req.body.direction === "toFusha" ? "حوّل من العامية المصرية للفصحى المبسطة" : "حوّل من الفصحى للعامية المصرية الطبيعية"; const out = await _gemText(dir + ". حافظ على المعنى والأسماء. الناتج سطور قصيرة جاهزة للترجمة المحروقة (كل سطر جملة قصيرة). النص:\n" + txt).catch(() => ""); if (!out) return s.status(502).json({ error: "التحويل فشل — جرّب تاني" }); return s.json({ ok: true, mark: "ta-dialect-v1", text: out, lines: out.split("\n").filter(Boolean) }); }
+if ("export_data" === o) { let stories = []; try { const _st = await getStorageText("stories.json", 900000); stories = _st ? (JSON.parse(_st).stories || []) : []; } catch (e) {} const esc = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; const head = ["id","title","status","rating","youtube","views","targetDate","updatedAt"]; const rows = stories.map(x => [x.id, x.title, x.status, x.ratings && x.ratings.final != null ? x.ratings.final : "", x.links && x.links.youtube || "", x.viewsLog && x.viewsLog.length ? x.viewsLog[x.viewsLog.length-1].views : 0, x.targetDate || "", x.updatedAt || ""].map(esc).join(",")); const csv = head.join(",") + "\n" + rows.join("\n"); return s.json({ ok: true, mark: "ta-export-v1", csv, json: JSON.stringify({ stories }, null, 1), count: stories.length }); }
+if ("interactive_q" === o) { const script = String(req.body.script || "").slice(0, 5000); if (!script) return s.status(400).json({ error: "السكريبت مطلوب" }); const out = await _gemText('من سكريبت القصة ده اعمل محتوى تفاعلي بالعربي المصري الخفيف، رد JSON فقط: {"commentQuestions":["3 أسئلة تعليق مثيرة للجدل من غير حرق النهاية"],"poll":{"question":"سؤال استطلاع","options":["خيار1","خيار2","خيار3","خيار4"]},"quiz":[{"q":"سؤال","options":["أ","ب","ج"],"answer":0}]} السكريبت:\n' + script).catch(() => ""); const m = String(out).match(/\{[\s\S]*\}/); if (!m) return s.status(502).json({ error: "التوليد فشل — جرّب تاني" }); try { const j = JSON.parse(m[0]); return s.json({ ok: true, mark: "ta-interactive-v1", commentQuestions: (j.commentQuestions || []).slice(0, 3), poll: j.poll || null, quiz: (j.quiz || []).slice(0, 3) }); } catch (e) { return s.status(502).json({ error: "قراءة الناتج فشلت" }); } }
+if ("survey_put" === o) { let doc = { surveys: [] }; try { const t = await getStorageText("surveys.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} if (req.body.deleteId) doc.surveys = doc.surveys.filter(x => x.id !== req.body.deleteId); else { const sv = req.body.survey || {}; const nt = { id: String(sv.id || ("sv" + Date.now().toString(36))), title: String(sv.title || "استبيان").slice(0, 150), questions: (sv.questions || []).slice(0, 10).map(q => ({ q: String(q.q || "").slice(0, 200), options: (q.options || []).slice(0, 6).map(x => String(x).slice(0, 100)) })), open: sv.open !== false, responses: [] }; const i = doc.surveys.findIndex(x => x.id === nt.id); if (i >= 0) { nt.responses = doc.surveys[i].responses || []; doc.surveys[i] = nt; } else doc.surveys.unshift(nt); } await putStorage("surveys.json", JSON.stringify(doc), "application/json"); return s.json({ ok: true, mark: "ta-survey-v1", surveys: doc.surveys }); }
+if ("survey_list" === o) { let doc = { surveys: [] }; try { const t = await getStorageText("surveys.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} return s.json({ ok: true, mark: "ta-survey-v1", surveys: doc.surveys }); }
+if ("meeting_put" === o) { let doc = { availability: [], bookings: [] }; try { const t = await getStorageText("meetings.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} if (Array.isArray(req.body.availability)) doc.availability = req.body.availability.slice(0, 50).map(x => String(x).slice(0, 40)); await putStorage("meetings.json", JSON.stringify(doc), "application/json"); return s.json({ ok: true, mark: "ta-meeting-v1", availability: doc.availability, bookings: doc.bookings }); }
+if ("meeting_list" === o) { let doc = { availability: [], bookings: [] }; try { const t = await getStorageText("meetings.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} return s.json({ ok: true, mark: "ta-meeting-v1", availability: doc.availability, bookings: doc.bookings }); }
+if ("style_get" === o) { let doc = { guide: "", examples: [], genres: {} }; try { const t = await getStorageText("style_profile.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} return s.json({ ok: true, mark: "ta-style-v1", profile: doc }); }
+if ("style_put" === o) { const p = req.body.profile || {}; const doc = { guide: String(p.guide || "").slice(0, 4000), examples: (p.examples || []).slice(0, 5).map(x => String(x).slice(0, 2000)), genres: { horror: String(p.genres && p.genres.horror || "").slice(0, 1000), love: String(p.genres && p.genres.love || "").slice(0, 1000), action: String(p.genres && p.genres.action || "").slice(0, 1000) } }; await putStorage("style_profile.json", JSON.stringify(doc), "application/json"); return s.json({ ok: true, mark: "ta-style-v1", profile: doc }); }
+if ("crm_get" === o) { let doc = { clients: [] }; try { const t = await getStorageText("crm.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} return s.json({ ok: true, mark: "ta-crm-v1", clients: doc.clients }); }
+if ("crm_put" === o) { let doc = { clients: [] }; try { const t = await getStorageText("crm.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} if (req.body.deleteId) doc.clients = doc.clients.filter(x => x.id !== req.body.deleteId); else { const c = req.body.client || {}; const nt = { id: String(c.id || ("cl" + Date.now().toString(36))), name: String(c.name || "").slice(0, 100), contact: String(c.contact || "").slice(0, 100), project: String(c.project || "").slice(0, 200), status: ["lead","active","review","done"].includes(c.status) ? c.status : "lead", notes: String(c.notes || "").slice(0, 1000), followUp: String(c.followUp || "").slice(0, 10) }; const i = doc.clients.findIndex(x => x.id === nt.id); if (i >= 0) doc.clients[i] = nt; else doc.clients.unshift(nt); } await putStorage("crm.json", JSON.stringify(doc), "application/json"); return s.json({ ok: true, mark: "ta-crm-v1", clients: doc.clients }); }
+if ("safety_check" === o) { const txt = (String(req.body.script || "") + "\n" + String(req.body.description || "")).slice(0, 6000); if (!txt.trim()) return s.status(400).json({ error: "السكريبت أو الوصف مطلوب" }); const parts = [{ text: 'افحص المحتوى ده لمخاطر سياسات منصات الفيديو: عنف مصور، محتوى جنسي، كراهية، أفعال خطرة، نصوص/موسيقى محمية بحقوق. رد JSON فقط: {"flags":[{"type":"...","severity":"منخفض|متوسط|عالي","detail":"...","fix":"..."}],"overall":"آمن|يحتاج مراجعة|خطر"}. التنبيهات إرشادية بس — القرار النهائي لتيفا وأميليا. المحتوى:\n' + txt }]; if (req.body.image) parts.push({ inlineData: { mimeType: "image/png", data: String(req.body.image) } }); const r = await _gem({ body: { contents: [{ parts }], generationConfig: { maxOutputTokens: 1500 } }, timeoutMs: 45000 }).catch(() => null); const m = String(r && r.text || "").match(/\{[\s\S]*\}/); if (!m) return s.status(502).json({ error: "الفحص فشل" }); try { const j = JSON.parse(m[0]); return s.json({ ok: true, mark: "ta-safety-v1", flags: (j.flags || []).slice(0, 10), overall: j.overall || "يحتاج مراجعة", note: "تنبيهات بس — مفيش منع تلقائي؛ القرار لتيفا وأميليا" }); } catch (e) { return s.status(502).json({ error: "قراءة الناتج فشلت" }); } }
+if ("story_improve" === o) { const script = String(req.body.script || "").slice(0, 5000); if (!script) return s.status(400).json({ error: "السكريبت مطلوب" }); let style = ""; try { const sp = await getStorageText("style_profile.json", 900000); if (sp) style = JSON.parse(sp).guide || ""; } catch (e) {} const out = await _gemText('انت ناقد قصص لقناة بطاطس. قواعد القناة: أول فريم هو الحادثة، وعد في 3 ثواني، تويست، سؤال تعليق في النهاية، سطور قصيرة بصوت نسائي، تغليف يفتح فضول من غير حرق النهاية. ' + (style ? 'أسلوب بطاطس: ' + style + ' ' : '') + 'انتقد السكريبت واقترح تحسينات ملموسة (هوك، تويست، إيقاع، سؤال التعليق) مع سطور بديلة جاهزة:\n' + script, 2200).catch(() => ""); if (!out) return s.status(502).json({ error: "التحسين فشل" }); return s.json({ ok: true, mark: "ta-improve-v1", critique: out }); }
+if ("email_parse" === o) { const txt = String(req.body.text || "").slice(0, 6000); if (!txt) return s.status(400).json({ error: "نص الإيميل مطلوب" }); const out = await _gemText('استخرج بيانات عميل محتمل من الإيميل ده، رد JSON فقط: {"name":"","offer":"","contact":"","deadline":"","budget":""}. الإيميل:\n' + txt, 800).catch(() => ""); const m = String(out).match(/\{[\s\S]*\}/); if (!m) return s.status(502).json({ error: "التحليل فشل" }); try { const j = JSON.parse(m[0]); return s.json({ ok: true, mark: "ta-emailparse-v1", lead: { name: String(j.name || "").slice(0, 100), offer: String(j.offer || "").slice(0, 300), contact: String(j.contact || "").slice(0, 100), deadline: String(j.deadline || "").slice(0, 50), budget: String(j.budget || "").slice(0, 50) } }); } catch (e) { return s.status(502).json({ error: "قراءة الناتج فشلت" }); } }
+if ("longtail" === o) { const topic = String(req.body.topic || "").slice(0, 200); if (!topic) return s.status(400).json({ error: "الموضوع مطلوب" }); const ck = "longtail:" + topic.toLowerCase(); const cached = cacheGet(ck); if (cached) return s.json(Object.assign({ ok: true, mark: "ta-longtail-v1", cached: true }, cached)); const out = await _gemText('ولّد 12 كلمة بحث طويلة الذيل لقصص مصرية عن "' + topic + '" بصيغ بحث حقيقية (أسئلة، "قصة"، "حكاية"، لهجة مصرية وفصحى)، رد JSON فقط: {"keywords":[{"kw":"...","intent":"..."}]}', 1200).catch(() => ""); const m = String(out).match(/\{[\s\S]*\}/); if (!m) return s.status(502).json({ error: "التوليد فشل" }); try { const j = JSON.parse(m[0]); const res = { keywords: (j.keywords || []).slice(0, 12) }; cacheSet(ck, res, 6 * 3600 * 1000); return s.json(Object.assign({ ok: true, mark: "ta-longtail-v1" }, res)); } catch (e) { return s.status(502).json({ error: "قراءة الناتج فشلت" }); } }
+if ("shortlink_create" === o) { const url = String(req.body.url || "").slice(0, 2000); if (!/^https?:\/\//.test(url)) return s.status(400).json({ error: "رابط صالح مطلوب" }); let doc = { links: [] }; try { const t = await getStorageText("shortlinks.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} const code = Math.random().toString(36).slice(2, 8); doc.links.unshift({ code, url, clicks: 0, at: new Date().toISOString() }); await _putUpsert("shortlinks.json", JSON.stringify(doc)); const host = req.headers["x-forwarded-host"] || req.headers.host || ""; return s.json({ ok: true, mark: "ta-shortlink-v1", short: "https://" + host + "/api/search?action=short_go&c=" + code, links: doc.links.slice(0, 30) }); }
+if ("shortlink_list" === o) { let doc = { links: [] }; try { const t = await getStorageText("shortlinks.json", 900000); if (t) doc = JSON.parse(t); } catch (e) {} return s.json({ ok: true, mark: "ta-shortlink-v1", links: doc.links }); }
+if ("telegram_inbox" === o) { if (!process.env.TELEGRAM_BOT_TOKEN) return s.json({ ok: true, mark: "ta-tginbox-v1", configured: false, tickets: [], note: "حط توكن البوت من الخزنة (TELEGRAM_BOT_TOKEN) عشان الرسايل تظهر" }); const upd = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/getUpdates?limit=30", {}, 10000).then(r => r.json()).catch(() => ({})); let tickets = await memReadJson("telegram_tickets.json", []); const seen = new Set(tickets.map(t => t.updateId)); (upd.result || []).forEach(u => { if (u.message && !seen.has(u.update_id)) tickets.unshift({ updateId: u.update_id, chatId: u.message.chat.id, from: (u.message.from && (u.message.from.first_name || u.message.from.username)) || "", text: String(u.message.text || "").slice(0, 1000), at: new Date((u.message.date || 0) * 1000).toISOString(), replied: false }); }); tickets = tickets.slice(0, 100); await memWriteJson("telegram_tickets.json", tickets); return s.json({ ok: true, mark: "ta-tginbox-v1", configured: true, tickets }); }
+if ("telegram_reply" === o) { if (!process.env.TELEGRAM_BOT_TOKEN) return s.status(400).json({ error: "البوت مش مضبوط" }); const chatId = String(req.body.chatId || ""); const text = String(req.body.text || "").slice(0, 3000); if (!chatId || !text) return s.status(400).json({ error: "المحادثة والنص مطلوبين" }); const r = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text }) }, 10000).then(x => x.json()).catch(() => ({})); if (!r.ok) return s.status(502).json({ error: "الرد فشل" }); let tickets = await memReadJson("telegram_tickets.json", []); tickets = tickets.map(t => String(t.chatId) === chatId ? Object.assign({}, t, { replied: true }) : t); await memWriteJson("telegram_tickets.json", tickets); return s.json({ ok: true, mark: "ta-tginbox-v1", sent: true }); }
+if ("prod_settings" === o) { const cur = await memReadJson("prod_settings.json", { lufs: -16, truePeak: -1.5, subFont: "Arial", subSize: 44, subMargin: 220, goldTitle: "بطاطس | حكايات", goldColor: "#ffd700", goldSize: 40, silenceDb: -45, silenceGap: 0.3 }); if (req.body.settings) { const p = req.body.settings; const num = (v, d) => { const n = +v; return isFinite(n) ? n : d; }; const next = { lufs: num(p.lufs, -16), truePeak: num(p.truePeak, -1.5), subFont: String(p.subFont || "Arial").slice(0, 40), subSize: num(p.subSize, 44), subMargin: num(p.subMargin, 220), goldTitle: String(p.goldTitle || "بطاطس | حكايات").slice(0, 60), goldColor: String(p.goldColor || "#ffd700").slice(0, 9), goldSize: num(p.goldSize, 40), silenceDb: num(p.silenceDb, -45), silenceGap: num(p.silenceGap, 0.3) }; await memWriteJson("prod_settings.json", next); return s.json({ ok: true, mark: "ta-prodsettings-v1", settings: next }); } return s.json({ ok: true, mark: "ta-prodsettings-v1", settings: cur }); }
+if ("analytics_dash" === o) { const doc = await memReadJson("analytics.json", { days: {} }); return s.json(Object.assign({ ok: true, mark: "ta-analytics-v1", note: "تجميعي بس — من غير كوكيز تتبع ولا بيانات شخصية" }, analyticsSummary(doc))); }
+if ("newsletter_list" === o) { const doc = await memReadJson("newsletter.json", { subscribers: [] }); return s.json({ ok: true, mark: "ta-newsletter-v1", subscribers: (doc.subscribers || []).map(x => ({ email: x.email, confirmed: x.confirmed, at: x.at })) }); }
+if ("newsletter_send" === o) { if (String(req.body.tevaTap || "") !== "ابعت") return s.status(400).json({ error: "الإرسال محتاج ضغطة تيفا «ابعت»" }); if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) return s.status(400).json({ error: "Gmail مش مضبوط على السيرفر" }); const doc = await memReadJson("newsletter.json", { subscribers: [] }); const confirmed = (doc.subscribers || []).filter(x => x.confirmed); const subject = String(req.body.subject || "نشرة بطاطس").slice(0, 150); const html = String(req.body.html || "").slice(0, 20000); const host = req.headers["x-forwarded-host"] || req.headers.host || ""; let sent = 0, failed = 0; for (let i = 0; i < confirmed.length; i += 20) { const batch = confirmed.slice(i, i + 20); for (const sub of batch) { try { await sendMailSmtp(process.env.GMAIL_USER, process.env.GMAIL_APP_PASSWORD, sub.email, subject, html + "<hr><p><a href=\"https://" + host + "/api/search?action=newsletter_unsubscribe&token=" + sub.token + "\">إلغاء الاشتراك</a></p>"); sent++; } catch (e) { failed++; } } if (i + 20 < confirmed.length) await new Promise(r => setTimeout(r, 2000)); } return s.json({ ok: true, mark: "ta-newsletter-v1", sent, failed, total: confirmed.length }); }
+if ("drip_get" === o) { const doc = await memReadJson("drip.json", { messages: [{ delayDays: 0, subject: "أهلًا بيك في بطاطس", body: "أهلًا بيك! دي أول رسالة ترحيب." }, { delayDays: 2, subject: "أحلى قصصنا", body: "دي أشهر قصص القناة." }, { delayDays: 5, subject: "شاركنا رأيك", body: "قولنا تحب تسمع إيه." }] }); return s.json({ ok: true, mark: "ta-drip-v1", messages: doc.messages }); }
+if ("drip_put" === o) { const msgs = (req.body.messages || []).slice(0, 3).map(m => ({ delayDays: Math.max(0, Math.min(30, +m.delayDays || 0)), subject: String(m.subject || "").slice(0, 150), body: String(m.body || "").slice(0, 5000) })); await memWriteJson("drip.json", { messages: msgs }); return s.json({ ok: true, mark: "ta-drip-v1", messages: msgs }); }
+if ("vapid_gen" === o) { if (!_isOwner) return s.status(403).json({ error: "لصاحب التطبيق بس" }); const keys = vapidGenerate(); return s.json({ ok: true, mark: "ta-push-v1", publicKey: keys.publicKey, privateKey: keys.privateKey, note: "حطهم في إعدادات السيرفر VAPID_PUBLIC_KEY وVAPID_PRIVATE_KEY مرة واحدة — المفتاح الخاص ما يظهرش تاني" }); }
+if ("banners_get" === o) { const doc = await memReadJson("banners.json", { banners: [] }); return s.json({ ok: true, mark: "ta-banners-v1", banners: doc.banners }); }
+if ("banners_put" === o) { const doc = await memReadJson("banners.json", { banners: [] }); if (req.body.deleteId) doc.banners = doc.banners.filter(x => x.id !== req.body.deleteId); else { const b = req.body.banner || {}; const nt = { id: String(b.id || ("bn" + Date.now().toString(36))), text: String(b.text || "").slice(0, 200), link: String(b.link || "").slice(0, 500), kind: ["story", "quiz", "live", "info"].includes(b.kind) ? b.kind : "info", start: String(b.start || "").slice(0, 30), end: String(b.end || "").slice(0, 30), enabled: b.enabled !== false }; const i = doc.banners.findIndex(x => x.id === nt.id); if (i >= 0) doc.banners[i] = nt; else doc.banners.unshift(nt); } await memWriteJson("banners.json", doc); return s.json({ ok: true, mark: "ta-banners-v1", banners: doc.banners }); }
+if ("adsense_txt" === o) { const cfg = await memReadJson("ga4.json", {}); const pid = String(cfg.adsenseId || "").replace(/[^0-9]/g, ""); if (!pid) return s.json({ ok: false, error: "حط رقم ناشر AdSense في الإعدادات الأول" }); const txt = "google.com, pub-" + pid + ", DIRECT, f08c47fec0942fa0"; const okW = await _putUpsert("ads.txt", txt, "text/plain"); return s.json({ ok: okW, mark: "ta-adsense-v1", url: pubUrl("ads.txt"), txt, note: "حط الملف في جذر موقعك العام" }); }
+if ("uptime_get" === o) { const doc = await memReadJson("uptime.json", { checks: [] }); return s.json({ ok: true, mark: "ta-uptime-v1", checks: (doc.checks || []).slice(0, 50) }); }
+if ("uptime_check" === o) { const targets = [["T_a", "https://zx-assistant-thigo3.vercel.app/version.json"], ["المنصة العامة", "https://batatas-public-thigo3.vercel.app"], ["صفحة البحث", "https://zx-assistant-thigo3.vercel.app/search.html"]]; const results = []; for (const [name, url] of targets) { const t0 = Date.now(); try { const r = await tfetch(url, {}, 8000); results.push({ name, url, ok: r.ok, status: r.status, ms: Date.now() - t0 }); } catch (e) { results.push({ name, url, ok: false, status: 0, ms: Date.now() - t0 }); } } const doc = await memReadJson("uptime.json", { checks: [] }); doc.checks.unshift({ at: new Date().toISOString(), results }); doc.checks = doc.checks.slice(0, 200); await memWriteJson("uptime.json", doc); return s.json({ ok: true, mark: "ta-uptime-v1", results }); }
+if ("headers_check" === o) { const url = String(req.body.url || "https://zx-assistant-thigo3.vercel.app"); if (!/^https:\/\//.test(url)) return s.status(400).json({ error: "رابط https مطلوب" }); try { const r = await fetch(url, { redirect: "follow" }); const h = r.headers; const checks = [["Content-Security-Policy", !!h.get("content-security-policy")], ["Strict-Transport-Security", !!h.get("strict-transport-security")], ["X-Frame-Options", !!h.get("x-frame-options")], ["X-Content-Type-Options", !!h.get("x-content-type-options")], ["Referrer-Policy", !!h.get("referrer-policy")], ["Permissions-Policy", !!h.get("permissions-policy")]]; const score = checks.filter(c => c[1]).length; return s.json({ ok: true, mark: "ta-headers-v1", url, checks: checks.map(c => ({ header: c[0], pass: c[1] })), score: score + "/" + checks.length }); } catch (e) { return s.status(502).json({ error: "الفحص فشل" }); } }
+if ("vuln_scan" === o) { try { const pkg = await fetch("https://raw.githubusercontent.com/atefgame22-bit/ta-assistant/main/package.json").then(x => x.json()).catch(() => null); const deps = Object.assign({}, pkg && pkg.dependencies || {}, pkg && pkg.devDependencies || {}); const names = Object.keys(deps); if (!names.length) return s.json({ ok: true, mark: "ta-vuln-v1", total: 0, note: "مفيش تبعيات npm — السطح صغير" }); const queries = names.map(n => ({ package: { name: n, ecosystem: "npm" }, version: String(deps[n]).replace(/^[^0-9]*/, "") })); const r = await fetch("https://api.osv.dev/v1/querybatch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queries }) }).then(x => x.json()).catch(() => null); const results = (r && r.results) || []; const vulns = []; results.forEach((res, i) => { (res.vulns || []).forEach(v => vulns.push({ pkg: names[i], id: v.id, severity: (v.severity && v.severity[0] && v.severity[0].score) || "unknown" })); }); const sev = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 }; vulns.forEach(v => { const s2 = String(v.severity).toLowerCase(); if (s2.includes("critical") || parseFloat(s2) >= 9) sev.critical++; else if (s2.includes("high") || parseFloat(s2) >= 7) sev.high++; else if (s2.includes("medium") || parseFloat(s2) >= 4) sev.medium++; else if (s2.includes("low")) sev.low++; else sev.unknown++; }); return s.json({ ok: true, mark: "ta-vuln-v1", total: vulns.length, severity: sev, vulns: vulns.slice(0, 20), note: "فحص OSV — نفس قاعدة npm audit" }); } catch (e) { return s.status(502).json({ error: "الفحص فشل" }); } }
+if ("login_log" === o) { const log = await memReadJson("login_log.json", []); return s.json({ ok: true, mark: "ta-loginsec-v1", log: log.slice(0, 50) }); }
+if ("security_gate" === o) { try { const tree = await fetch("https://api.github.com/repos/atefgame22-bit/ta-assistant/git/trees/main?recursive=1", { headers: { "User-Agent": "ta-assistant" } }).then(x => x.json()).catch(() => ({})); const files = (tree.tree || []).filter(f => f.type === "blob" && /\.(js|html|json|md)$/.test(f.path) && f.size < 300000).slice(0, 60); const secretPats = [[/sk-[a-zA-Z0-9]{20,}/, "مفتاح API محتمل"], [/ghp_[a-zA-Z0-9]{20,}/, "توكن GitHub"], [/github_pat_[a-zA-Z0-9_]{20,}/, "توكن GitHub"], [/AKIA[A-Z0-9]{16}/, "مفتاح AWS"], [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "مفتاح خاص"], [/sb_secret_[a-zA-Z0-9]+/, "مفتاح Supabase سري"], [/xox[baprs]-[a-zA-Z0-9-]+/, "توكن Slack"]]; const dangerPats = [[/\beval\s*\(/, "eval"], [/\.innerHTML\s*=\s*[^"']*\+/, "innerHTML بمتغيرات"], [/document\.write\s*\(/, "document.write"]]; const findings = []; for (const f of files) { const txt = await fetch("https://raw.githubusercontent.com/atefgame22-bit/ta-assistant/main/" + f.path).then(x => x.text()).catch(() => ""); if (!txt) continue; for (const [re, label] of secretPats) if (re.test(txt)) findings.push({ file: f.path, severity: "critical", issue: label }); for (const [re, label] of dangerPats) if (re.test(txt)) findings.push({ file: f.path, severity: "warning", issue: label }); } const critical = findings.filter(f => f.severity === "critical").length; const pass = critical === 0; try { const _sev = await memReadJson("security_events.json", []); _sev.unshift({ at: new Date().toISOString(), kind: "deploy_gate", detail: pass ? "عدّت" : critical + " حرجة" }); await memWriteJson("security_events.json", _sev.slice(0, 200)); } catch (e) {} if (!pass) await hubPost("🛑 بوابة الأمان: " + critical + " نتيجة حرجة — النشر متوقف لحد الإصلاح:\n" + findings.filter(f => f.severity === "critical").map(f => "• " + f.file + ": " + f.issue).join("\n")).catch(() => {}); return s.json({ ok: true, mark: "ta-secgate-v1", pass, critical, warnings: findings.length - critical, findings: findings.slice(0, 30), note: pass ? "البوابة عدّت — مفيش أسرار في الملفات" : "النشر متوقف: صلّح النتائج الحرجة الأول" }); } catch (e) { return s.status(502).json({ error: "بوابة الأمان فشلت" }); } }
+if ("security_log" === o) { const logins = await memReadJson("login_log.json", []); const events = await memReadJson("security_events.json", []); const timeline = logins.map(x => ({ at: x.at, kind: x.ok ? "login_ok" : "login_fail", detail: "محاولة دخول " + (x.ok ? "ناجحة" : "فاشلة") })).concat(events.map(x => ({ at: x.at, kind: x.kind, detail: x.detail }))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)); const filter = String(req.body.filter || ""); return s.json({ ok: true, mark: "ta-seclog-v1", timeline: (filter ? timeline.filter(x => x.kind === filter) : timeline).slice(0, 100) }); }
+if ("notifications" === o) {
+    try {
+      const recent = await hubRecent(120);
+      const ev = recent.filter(m => /نشر|منشور|رابط|⏰|تنبيه|تقييم|⭐|📅|🔭|باتش|إثبات/.test(String(m.body || ""))).slice(0, 30)
+        .map(m => ({ id: m.id, sender: m.sender, at: m.created_at, text: String(m.body || "").slice(0, 300) }));
+      return s.json({ ok: true, mark: "ta-notify-v1", events: ev });
+    } catch (e) { return s.status(502).json({ error: "جلب الإشعارات فشل" }); }
+  }
+
+  if ("api_test" === o) {
+    try {
+      const u = new URL(String(_b.url || ""));
+      if ("https:" !== u.protocol) return s.status(400).json({ error: "روابط https بس" });
+      if (blockedHost(u.hostname.toLowerCase())) return s.status(400).json({ error: "الرابط ده مش مسموح" });
+      const method = ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(String(_b.method || "GET").toUpperCase()) ? String(_b.method).toUpperCase() : "GET";
+      const headers = {};
+      for (const line of String(_b.headers || "").split(/\n+/)) { const i = line.indexOf(":"); if (i > 0) { const k = line.slice(0, i).trim(); if (/^(host|content-length|connection)$/i.test(k)) continue; headers[k] = line.slice(i + 1).trim().slice(0, 500); } }
+      const init = { method, headers, redirect: "follow" };
+      if (method !== "GET" && _b.body) { init.body = String(_b.body).slice(0, 20000); if (!headers["Content-Type"] && !headers["content-type"]) headers["Content-Type"] = "application/json"; }
+      const t0 = Date.now();
+      const res = await tfetch(u.toString(), init, 15000);
+      const text = (await res.text()).slice(0, 20000);
+      const rh = {}; res.headers.forEach((v, k) => { rh[k] = String(v).slice(0, 200); });
+      return s.json({ ok: true, mark: "ta-apitester-v1", status: res.status, ms: Date.now() - t0, headers: rh, body: text });
+    } catch (e) { return s.status(502).json({ error: "طلب الـAPI فشل: " + String(e.message || e).slice(0, 140) }); }
+  }
+  if ("api_presets_get" === o) { const presets = await memReadJson("api-presets.json", []); return s.json({ ok: true, mark: "ta-apitester-v1", presets }); }
+  if ("api_presets_put" === o) {
+    try {
+      let presets = await memReadJson("api-presets.json", []);
+      if (_b.deleteId) presets = presets.filter(x => x.id !== _b.deleteId);
+      else { const p = { id: String(_b.preset && _b.preset.id || ("preset_" + Date.now().toString(36))).slice(0, 40), name: String(_b.preset && _b.preset.name || "طلب").slice(0, 80), method: String(_b.preset && _b.preset.method || "GET").slice(0, 8), url: String(_b.preset && _b.preset.url || "").slice(0, 500), headers: String(_b.preset && _b.preset.headers || "").slice(0, 2000), body: String(_b.preset && _b.preset.body || "").slice(0, 5000) }; const i = presets.findIndex(x => x.id === p.id); if (i >= 0) presets[i] = p; else presets.unshift(p); }
+      const okW = await memWriteJson("api-presets.json", presets.slice(0, 30), "T_a api presets");
+      return s.json({ ok: okW, mark: "ta-apitester-v1", presets });
+    } catch (e) { return s.status(502).json({ error: "حفظ الإعداد فشل" }); }
+  }
+  if ("pubqueue_get" === o) { const queue = await memReadJson("publish-queue.json", []); return s.json({ ok: true, mark: "ta-pubqueue-v1", queue }); }
+  if ("pubqueue_put" === o) {
+    try {
+      let queue = await memReadJson("publish-queue.json", []);
+      if (_b.deleteId) queue = queue.filter(x => x.id !== _b.deleteId);
+      else if (_b.doneId) queue = queue.map(x => x.id === _b.doneId ? { ...x, status: "done" } : x);
+      else if (_b.holdId) queue = queue.map(x => x.id === _b.holdId ? { ...x, status: "hold", holdUntil: new Date(Date.now() + Math.max(1, Math.min(72, +_b.holdHours || 2)) * 3600000).toISOString(), holdChecklist: ["قياس أميليا 9+", "فحص أمان المحتوى", "كلمة تيفا"] } : x);
+      else if (_b.releaseId) { if (!String(_b.releasedBy || "").trim()) return s.status(400).json({ error: "الإفراج محتاج اسم المفرج (أميليا/تيفا) — مفيش إفراج تلقائي" }); queue = queue.map(x => x.id === _b.releaseId ? { ...x, status: "queued", releasedBy: String(_b.releasedBy).slice(0, 40), releasedAt: new Date().toISOString() } : x); }
+      else {
+        const q = _b.item || {};
+        const item = { id: String(q.id || ("pq_" + Date.now().toString(36))).slice(0, 40), title: String(q.title || "").slice(0, 140), videoName: String(q.videoName || "").slice(0, 140), platforms: (Array.isArray(q.platforms) ? q.platforms : []).filter(p => ["youtube", "tiktok", "facebook", "instagram"].includes(p)).slice(0, 4), at: String(q.at || "").slice(0, 30), description: String(q.description || "").slice(0, 2000), status: "queued" };
+        if (!item.title || !item.at) return s.status(400).json({ error: "العنوان والموعد مطلوبين" });
+        const i = queue.findIndex(x => x.id === item.id); if (i >= 0) queue[i] = item; else queue.unshift(item);
+      }
+      const okW = await memWriteJson("publish-queue.json", queue.slice(0, 50), "T_a publish queue");
+      return s.json({ ok: okW, mark: "ta-pubqueue-v1", queue, note: "التنفيذ بيعدي على بوابات النشر الحالية (9+ وكلمة تيفا) — الجدولة تجهيز وتذكير بس" });
+    } catch (e) { return s.status(502).json({ error: "حفظ الجدولة فشل" }); }
+  }
+
+  if ("ocr" === o) {
+    try {
+      const b64 = String(_b.image || ""); if (!b64 || b64.length > 8000000) return s.status(400).json({ error: "صورة غير صالحة أو كبيرة" });
+      const mime = String(_b.mime || "image/jpeg").slice(0, 40);
+      const r = await _gem({ body: { contents: [{ parts: [{ text: "استخرج كل النص اللي في الصورة دي بالحرف، بنفس ترتيب القراءة، من غير شرح ولا تعليق. لو مفيش نص اكتب: لا يوجد نص." }, { inlineData: { mimeType: mime, data: b64 } }] }], generationConfig: { maxOutputTokens: 3000 } }, timeoutMs: 45000 });
+      const txt = (r && r.text || "").trim();
+      if (!txt) return s.status(502).json({ error: "استخراج النص فشل — جرّب صورة أوضح" });
+      return s.json({ ok: true, mark: "ta-ocr-v1", text: txt });
+    } catch (e) { return s.status(502).json({ error: "OCR فشل" }); }
+  }
+  if ("stock_search" === o) {
+    try {
+      const q = String(_b.q || a || "").trim(); if (!q) return s.status(400).json({ error: "اكتب كلمة البحث" });
+      const kind = _b.kind === "audio" ? "audio" : "images";
+      const url = "https://api.openverse.org/v1/" + kind + "/?q=" + encodeURIComponent(q) + "&license_type=all&per_page=12";
+      const j = await tfetch(url, { headers: { "User-Agent": "T_a/1.0" } }, 12000).then(x => x.json()).catch(() => ({}));
+      const items = (j.results || []).map(x => ({ title: String(x.title || "").slice(0, 100), url: x.url || "", thumb: x.thumbnail || x.url || "", license: String(x.license || "").toUpperCase(), creator: String(x.creator || "").slice(0, 60), source: String(x.source || "").slice(0, 40), foreign: x.foreign_landing_url || "" })).filter(x => x.url);
+      return s.json({ ok: true, mark: "ta-stock-v1", kind, items, note: "وسائط مجانية من Openverse — راجع الترخيص قبل الاستخدام التجاري" });
+    } catch (e) { return s.status(502).json({ error: "بحث الوسائط فشل" }); }
+  }
+
+  if ("image_tag" === o) {
+    try {
+      const b64 = String(_b.image || ""); if (!b64 || b64.length > 8000000) return s.status(400).json({ error: "صورة غير صالحة أو كبيرة" });
+      const r = await _gem({ body: { contents: [{ parts: [{ text: "حلّل الصورة دي ورجّع JSON بس: {\"keywords\":[\"كلمة مفتاحية\"],\"description\":\"وصف سطر\",\"thumbnailText\":[\"نص صورة مصغرة قصير يفتح فضول\"],\"mood\":\"المزاج العام\"}. الكلمات بالعربي والإنجليزي، ونصوص الصورة المصغرة 2-4 كلمات بالعامية المصرية من غير حرق أي نهاية." }, { inlineData: { mimeType: String(_b.mime || "image/jpeg").slice(0, 40), data: b64 } }] }], generationConfig: { maxOutputTokens: 1500 } }, timeoutMs: 45000 });
+      const m = String(r && r.text || "").match(/\{[\s\S]*\}/); if (!m) return s.status(502).json({ error: "تحليل الصورة فشل" });
+      let j; try { j = JSON.parse(m[0]); } catch { return s.status(502).json({ error: "تحليل الصورة فشل" }); }
+      return s.json({ ok: true, mark: "ta-imagetag-v1", keywords: (j.keywords || []).slice(0, 15).map(k => String(k).slice(0, 50)), description: String(j.description || "").slice(0, 300), thumbnailText: (j.thumbnailText || []).slice(0, 4).map(k => String(k).slice(0, 60)), mood: String(j.mood || "").slice(0, 80) });
+    } catch (e) { return s.status(502).json({ error: "وسم الصورة فشل" }); }
+  }
+  if ("colorize" === o) {
+    try {
+      const b64 = String(_b.image || ""); if (!b64 || b64.length > 8000000) return s.status(400).json({ error: "صورة غير صالحة أو كبيرة" });
+      const r = await _gem({ model: "gemini-2.5-flash-image", body: { contents: [{ parts: [{ text: "Colorize this black-and-white photo realistically. Keep faces, composition and details unchanged; only add natural colors." }, { inlineData: { mimeType: String(_b.mime || "image/jpeg").slice(0, 40), data: b64 } }] }], generationConfig: { responseModalities: ["IMAGE"] } }, timeoutMs: 60000 });
+      const parts = (r && r.json && r.json.candidates && r.json.candidates[0] && r.json.candidates[0].content && r.json.candidates[0].content.parts) || [];
+      const img = parts.find(p => p.inlineData && p.inlineData.data);
+      if (!img) return s.status(502).json({ error: "التلوين فشل — جرّب صورة تانية" });
+      const name = "ta_colorized_" + Date.now().toString(36) + ".png";
+      const up = await putStorage(name, Buffer.from(img.inlineData.data, "base64"), img.inlineData.mimeType || "image/png");
+      if (!up || !up.ok) return s.status(502).json({ error: "حفظ الصورة فشل" });
+      return s.json({ ok: true, mark: "ta-colorize-v1", name, url: pubUrl(name), note: "تلوين تقريبي بالذكاء الاصطناعي — الجودة بتختلف حسب الصورة، راجع النتيجة قبل الاستخدام" });
+    } catch (e) { return s.status(502).json({ error: "التلوين فشل" }); }
+  }
+  if ("weather" === o) {
+    try {
+      const city = String(_b.city || "Cairo").slice(0, 60);
+      const geo = await tfetch("https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(city) + "&count=1&language=ar&format=json", {}, 8000).then(x => x.json()).catch(() => ({}));
+      const place = (geo.results || [])[0] || { latitude: 30.0444, longitude: 31.2357, name: "القاهرة", country: "مصر" };
+      const fc = await tfetch("https://api.open-meteo.com/v1/forecast?latitude=" + place.latitude + "&longitude=" + place.longitude + "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=Africa%2FCairo&forecast_days=5", {}, 8000).then(x => x.json()).catch(() => ({}));
+      if (!fc.current) return s.status(502).json({ error: "الطقس ما ردش — جرّب تاني" });
+      const W = { 0: "صافي", 1: "غالبًا صافي", 2: "غيوم متفرقة", 3: "غائم", 45: "ضباب", 48: "ضباب", 51: "رذاذ خفيف", 53: "رذاذ", 55: "رذاذ كثيف", 61: "مطر خفيف", 63: "مطر", 65: "مطر غزير", 71: "ثلج خفيف", 73: "ثلج", 75: "ثلج كثيف", 80: "زخات خفيفة", 81: "زخات", 82: "زخات غزيرة", 95: "عواصف رعدية", 96: "عواصف ببرد", 99: "عواصف ببرد" };
+      return s.json({ ok: true, mark: "ta-weather-v1", place: place.name + (place.country ? "، " + place.country : ""), now: { temp: fc.current.temperature_2m, humidity: fc.current.relative_humidity_2m, wind: fc.current.wind_speed_10m, desc: W[fc.current.weather_code] || "—" }, days: (fc.daily && fc.daily.time || []).map((d, i) => ({ date: d, max: fc.daily.temperature_2m_max[i], min: fc.daily.temperature_2m_min[i], desc: W[fc.daily.weather_code[i]] || "—" })) });
+    } catch (e) { return s.status(502).json({ error: "الطقس فشل" }); }
+  }
+  if ("news_ideas" === o) {
+    try {
+      const feeds = [
+        { name: "اليوم السابع", url: "https://www.youm7.com/rss/SectionRss?SectionID=65" },
+        { name: "المصري اليوم", url: "https://www.almasryalyoum.com/rss/rssfeeds" },
+        { name: "الوطن", url: "https://www.elwatannews.com/rss" },
+      ];
+      const items = [];
+      for (const f of feeds) {
+        try {
+          const xml = await tfetch(f.url, { headers: { "User-Agent": "Mozilla/5.0" } }, 9000).then(x => x.text()).catch(() => "");
+          const titles = [...xml.matchAll(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/g)].map(m => dec(m[1]).trim()).filter(Boolean).slice(0, 6);
+          titles.forEach(t => items.push({ title: t.slice(0, 180), source: f.name }));
+        } catch {}
+      }
+      if (!items.length) return s.status(502).json({ error: "مصادر الأخبار ما ردتش دلوقتي — جرّب بعد شوية" });
+      return s.json({ ok: true, mark: "ta-newsideas-v1", items: items.slice(0, 18) });
+    } catch (e) { return s.status(502).json({ error: "جلب الأخبار فشل" }); }
+  }
+  if ("news_brief" === o) {
+    try {
+      const headline = String(_b.headline || "").slice(0, 300); if (!headline.trim()) return s.status(400).json({ error: "اختار خبر الأول" });
+      const txt = await _gemText("حوّل الخبر المصري ده لفكرة قصة شورت أصلية لقناة حكايات (مش نسخ للخبر — إلهام بس، شخصيات وأحداث مختلفة):\nالخبر: " + headline + "\n\nرجّع: عنوان يفتح فضول، هوك أول 3 ثواني، ملخص القصة في 5 أسطر، التويست، سؤال تعليق مثبت، وملاحظة أصالة (إيه المختلف عن الخبر).", 1800);
+      if (!txt) return s.status(502).json({ error: "عمل الفكرة فشل" });
+      return s.json({ ok: true, mark: "ta-newsideas-v1", brief: txt });
+    } catch (e) { return s.status(502).json({ error: "عمل الفكرة فشل" }); }
+  }
+
+  if ("auto_tags" === o) {
+    try {
+      const frames = (Array.isArray(_b.frames) ? _b.frames : []).slice(0, 3).filter(f => typeof f === "string" && f.length < 3000000);
+      if (!frames.length) return s.status(400).json({ error: "مفيش فريمات" });
+      const parts = [{ text: "دي فريمات من فيديو شورت قصصي. رجّع JSON بس: {\"tags\":[\"وسم\"],\"titleSeeds\":[\"عنوان مقترح\"],\"descriptionSeed\":\"بداية وصف\",\"hashtags\":[\"#هاشتاج\"]}. الوسوم عربي وإنجليزي، والعناوين تفتح فضول من غير حرق النهاية." }];
+      frames.forEach(f => parts.push({ inlineData: { mimeType: "image/jpeg", data: f } }));
+      const r = await _gem({ body: { contents: [{ parts }], generationConfig: { maxOutputTokens: 1500 } }, timeoutMs: 45000 });
+      const m = String(r && r.text || "").match(/\{[\s\S]*\}/); if (!m) return s.status(502).json({ error: "توليد الوسوم فشل" });
+      let j; try { j = JSON.parse(m[0]); } catch { return s.status(502).json({ error: "توليد الوسوم فشل" }); }
+      const tags = (j.tags || []).slice(0, 20).map(t => String(t).slice(0, 50)).filter(Boolean);
+      const meta = "العناوين المقترحة:\n" + (j.titleSeeds || []).slice(0, 3).map(t => "- " + t).join("\n") + "\n\nبداية الوصف:\n" + String(j.descriptionSeed || "") + "\n\nالوسوم:\n" + tags.join(", ") + "\n\n" + (j.hashtags || []).slice(0, 10).join(" ");
+      return s.json({ ok: true, mark: "ta-autotags-v1", tags, titleSeeds: (j.titleSeeds || []).slice(0, 3), descriptionSeed: String(j.descriptionSeed || "").slice(0, 600), hashtags: (j.hashtags || []).slice(0, 10), metaBlock: meta });
+    } catch (e) { return s.status(502).json({ error: "الوسوم التلقائية فشلت" }); }
+  }
+
+  if ("video_analysis" === o) {
+    try {
+      const frames = (Array.isArray(_b.frames) ? _b.frames : []).slice(0, 4).filter(f => typeof f === "string" && f.length < 3000000);
+      const transcript = String(_b.transcript || "").slice(0, 6000);
+      if (!frames.length && !transcript.trim()) return s.status(400).json({ error: "مفيش فريمات ولا نص" });
+      const parts = [{ text: "حلّل فيديو الشورت القصصي ده من الفريمات والنص المفرّغ. رجّع JSON بس: {\"scenes\":[{\"at\":\"تقريبًا\",\"desc\":\"وصف المشهد\"}],\"emotions\":[\"مشاعر\"],\"entities\":[\"شخصية أو عنصر\"],\"hookScore\":0,\"suggestions\":[\"اقتراح تحسين\"],\"summary\":\"ملخص سطرين\"}. الدرجة من 10 على قوة أول 3 ثواني." }];
+      frames.forEach(f => parts.push({ inlineData: { mimeType: "image/jpeg", data: f } }));
+      if (transcript) parts.push({ text: "النص المفرّغ:\n" + transcript });
+      const r = await _gem({ body: { contents: [{ parts }], generationConfig: { maxOutputTokens: 2500 } }, timeoutMs: 50000 });
+      const m = String(r && r.text || "").match(/\{[\s\S]*\}/); if (!m) return s.status(502).json({ error: "التحليل فشل" });
+      let j; try { j = JSON.parse(m[0]); } catch { return s.status(502).json({ error: "التحليل فشل" }); }
+      return s.json({ ok: true, mark: "ta-videoanalysis-v1", scenes: (j.scenes || []).slice(0, 10), emotions: (j.emotions || []).slice(0, 8), entities: (j.entities || []).slice(0, 12), hookScore: Math.max(0, Math.min(10, Number(j.hookScore) || 0)), suggestions: (j.suggestions || []).slice(0, 8), summary: String(j.summary || "").slice(0, 400) });
+    } catch (e) { return s.status(502).json({ error: "تحليل الفيديو فشل" }); }
+  }
+  if ("api_registry" === o) {
+    const E = process.env;
+    const svc = [
+      { name: "Groq (صوت ونص)", endpoint: "api.groq.com", configured: !!E.GROQ_API_KEY },
+      { name: "Gemini (نص وصور ورؤية)", endpoint: "generativelanguage.googleapis.com", configured: !!(E.GEMINI_API_KEY || E.GEMINI_API_KEY_2), note: E.GEMINI_API_KEY_2 ? "مع مفتاح احتياطي" : "" },
+      { name: "Supabase (غرفة وتخزين)", endpoint: "supabase.co", configured: !!(E.SUPABASE_URL && E.SUPABASE_KEY) },
+      { name: "GitHub (كود وذاكرة)", endpoint: "api.github.com", configured: !!E.GITHUB_TOKEN },
+      { name: "Vercel (نشر)", endpoint: "api.vercel.com", configured: !!E.VERCEL_TOKEN },
+      { name: "Gmail (بريد)", endpoint: "smtp.gmail.com", configured: !!(E.GMAIL_USER && E.GMAIL_APP_PASSWORD) },
+      { name: "YouTube (رفع وتحليلات)", endpoint: "googleapis.com", configured: !!(E.YT_CLIENT_ID && E.YT_REFRESH_TOKEN), note: E.YT_CLIENT_ID ? "العميل جاهز — الربط بموافقة جوجل" : "محتاج YT_CLIENT_ID من تيفا" },
+      { name: "LibreTranslate (ترجمة احتياطية)", endpoint: "libretranslate.com", configured: true, note: "مجاني من غير مفتاح" },
+      { name: "Openverse (وسائط مجانية)", endpoint: "api.openverse.org", configured: true, note: "مجاني من غير مفتاح" },
+      { name: "Open-Meteo (طقس)", endpoint: "api.open-meteo.com", configured: true, note: "مجاني من غير مفتاح" },
+      { name: "Agnes (حركة)", endpoint: "apihub.agnes-ai.com", configured: !!E.AGNES_API_KEY },
+      { name: "Xingchi (ريلاي)", endpoint: "api.xingchiapi.com", configured: !!E.XINGCHI_API_KEY, note: "خارج الإنتاج" },
+    ];
+    const tests = {};
+    try { const r = await tfetch("https://api.openverse.org/v1/images/?q=test&per_page=1", { headers: { "User-Agent": "T_a/1.0" } }, 6000); tests.openverse = r.ok; } catch { tests.openverse = false; }
+    try { const r = await tfetch("https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.23&current=temperature_2m", {}, 6000); tests.openmeteo = r.ok; } catch { tests.openmeteo = false; }
+    return s.json({ ok: true, mark: "ta-apiregistry-v1", services: svc, tests, testedAt: new Date().toISOString(), note: "مفيش مفاتيح محفوظة في ملفات — الحالة من متغيرات السيرفر بس" });
+  }
+
+  if ("pipeline_run" === o) {
+    try {
+      const idea = String(_b.idea || "").slice(0, 3000); if (!idea.trim()) return s.status(400).json({ error: "حط فكرة القصة أو النص" });
+      let _style = ""; try { const _sp = await getStorageText("style_profile.json", 900000); if (_sp) { const _pj = JSON.parse(_sp); _style = "\n\nأسلوب بطاطس المعتمد (التزم بيه):\n" + (_pj.guide || "") + (_pj.examples && _pj.examples.length ? "\nأمثلة معتمدة:\n" + _pj.examples.join("\n---\n") : "") + "\nملاحظات الأنواع: رعب: " + (_pj.genres && _pj.genres.horror || "") + " | حب: " + (_pj.genres && _pj.genres.love || "") + " | أكشن: " + (_pj.genres && _pj.genres.action || ""); } } catch (e) {}
+      const script = await _gemText("حوّل الفكرة دي لسكريبت شورت قصصي مصري كامل (60 ثانية تقريبًا، 18 سطر قصير بصوت نسائي، أول سطر هو الحادثة، وعد في أول 3 ثواني، تويست في النص، نهاية بسؤال تعليق):\n" + idea + _style, 3000);
+      if (!script) return s.status(502).json({ error: "كتابة السكريبت فشلت" });
+      const pack = await _gemText("اعمل حزمة نشر للسكريبت ده: ابدأ بقسم «كلمات مفتاحية مقترحة» (8 كلمات بحث حقيقية)، بعدين عنوان يفتح فضول من غير حرق النهاية، وصف ينتهي بسؤال تعليق ويدمج الكلمات المفتاحية طبيعيًا، تعليق مثبت، هاشتاجات، نص صورة مصغرة 2-4 كلمات، وسطر إفصاح ذكاء اصطناعي:\n" + script.slice(0, 4000), 1800);
+      let stories = await _readStories();
+      const st = normalizeStory({ title: String(_b.title || idea.slice(0, 80)), script, status: "script" });
+      stories.unshift(st); stories = stories.slice(0, 200);
+      await _putUpsert("stories.json", JSON.stringify(stories, null, 2));
+      const packName = "ta_pipeline_pack_" + Date.now().toString(36) + ".md";
+      const up = await putStorage(packName, "# حزمة نشر — " + st.title + "\n\n## السكريبت\n" + script + "\n\n## التغليف\n" + (pack || ""), "text/markdown");
+      const hp = await hubPost("🏭 خط الإنتاج جهّز حزمة: «" + st.title + "» — السكريبت والتغليف في قاعدة القصص وتخزين الغرفة (" + packName + "). النشر بعد بوابة 9+ وكلمة تيفا.");
+      return s.json({ ok: true, mark: "ta-pipeline-v1", story: st, script, pack: pack || "", packUrl: up && up.ok ? pubUrl(packName) : null, hubId: hp.id, note: "الخطوة الجاية: «فيديو من نص» للتجميع، والنشر بعد 9+ و«نشر مؤكد»" });
+    } catch (e) { return s.status(502).json({ error: "خط الإنتاج فشل" }); }
+  }
+  if ("pipeline_toggle" === o) {
+    try {
+      let state = await memReadJson("automation-state.json", {});
+      if (_b.enabled != null) { state.pipelineDaily = !!_b.enabled; await memWriteJson("automation-state.json", state, "T_a pipeline toggle"); }
+      return s.json({ ok: true, mark: "ta-pipeline-v1", enabled: state.pipelineDaily !== false });
+    } catch (e) { return s.status(502).json({ error: "حفظ الإعداد فشل" }); }
+  }
+
+  if ("weekly_report" === o) {
+    try {
+      const stories = await _readStories();
+      const lines = stories.map(st => {
+        const v = (st.viewsLog && st.viewsLog.length) ? st.viewsLog[st.viewsLog.length - 1].views : 0;
+        return "- " + st.title + " | الحالة: " + st.status + " | مشاهدات مسجلة: " + v + (st.links && st.links.youtube ? " | " + st.links.youtube : "");
+      });
+      let analyticsTxt = "تحليلات يوتيوب مش مربوطة (موافقة جوجل واحدة بتفعّلها).";
+      try {
+        const E = process.env;
+        if (E.YT_CLIENT_ID && E.YT_CLIENT_SECRET && E.YT_REFRESH_TOKEN && String(E.GOOGLE_SCOPES || "").includes("yt-analytics.readonly")) {
+          const tk = await (await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: E.YT_CLIENT_ID, client_secret: E.YT_CLIENT_SECRET, refresh_token: E.YT_REFRESH_TOKEN, grant_type: "refresh_token" }) })).json().catch(() => ({}));
+          if (tk.access_token) {
+            const end = new Date(), start = new Date(Date.now() - 7 * 86400000), f = d => d.toISOString().slice(0, 10);
+            const q = new URLSearchParams({ ids: "channel==MINE", startDate: f(start), endDate: f(end), metrics: "views,estimatedMinutesWatched", dimensions: "video", sort: "-views", maxResults: "10" });
+            const aj = await (await fetch("https://youtubeanalytics.googleapis.com/v2/reports?" + q, { headers: { Authorization: "Bearer " + tk.access_token } })).json().catch(() => ({}));
+            const rows = (aj.rows || []).map(r => "- " + r[0] + ": " + r[1] + " مشاهدة، " + Math.round(r[2]) + " دقيقة مشاهدة");
+            analyticsTxt = rows.length ? rows.join("\n") : "مفيش بيانات تحليلات للأسبوع ده.";
+          }
+        }
+      } catch {}
+      const strategy = await _gemText("من أرقام الأسبوع دي لقناة قصص شورتس، ادّي 5 اقتراحات استراتيجية عملية للأسبوع الجاي (مواضيع، تغليف، توقيت، أجزاء تانية):\n" + lines.join("\n") + "\n" + analyticsTxt, 1500);
+      let sentimentTxt = "";
+      try {
+        const cTxt = String(_b.comments || "").slice(0, 8000);
+        if (cTxt.trim()) { const sp = sentimentPrompt(cTxt.split("\n").filter(Boolean).slice(0, 100)); const so = await _gemText(sp, 1500); const sj = parseSentiment(so, cTxt.split("\n").filter(Boolean).length); sentimentTxt = "\n\n## مشاعر التعليقات\nإجمالي " + sj.total + " — إيجابي " + sj.positive + "، سلبي " + sj.negative + "، أسئلة " + sj.questions + "\n" + (sj.summary || "") + "\nمواضيع: " + (sj.themes || []).map(t => t.theme + " (" + t.count + ")").join("، "); }
+      } catch (e) {}
+      const md = "# تقرير الأداء الأسبوعي — بطاطس\n\n## القصص والمشاهدات\n" + (lines.join("\n") || "- مفيش قصص مسجلة") + "\n\n## تحليلات يوتيوب (7 أيام)\n" + analyticsTxt + sentimentTxt + "\n\n## اقتراحات الأسبوع الجاي\n" + (strategy || "");
+      const name = "ta_weekly_report_" + new Date().toISOString().slice(0, 10) + ".md";
+      const okW = await _putUpsert(name, md, "text/markdown");
+      const hp = await hubPost("📊 تقرير الأداء الأسبوعي جاهز: " + name + "\n" + lines.slice(0, 5).join("\n"));
+      return s.json({ ok: okW, mark: "ta-weekly-v1", name, url: pubUrl(name), report: md, hubId: hp.id });
+    } catch (e) { return s.status(502).json({ error: "التقرير الأسبوعي فشل" }); }
+  }
+
+  if ("hashtags" === o) {
+    try {
+      const text = String(_b.text || "").slice(0, 4000); if (!text.trim()) return s.status(400).json({ error: "حط نص القصة أو العنوان" });
+      const r = await _gemText("من نص القصة ده، اعمل هاشتاجات مرتبة من الأقوى للأضعف لشورت قصصي مصري. رجّع JSON بس: {\"tags\":[{\"tag\":\"#هاشتاج\",\"why\":\"سبب قصير\",\"strength\":0}]}. 12 هاشتاج: مزيج عربي وإنجليزي، من غير سبام، ودرجة القوة من 10.\nالنص: " + text, 1500);
+      const m = String(r || "").match(/\{[\s\S]*\}/); if (!m) return s.status(502).json({ error: "توليد الهاشتاجات فشل" });
+      let j; try { j = JSON.parse(m[0]); } catch { return s.status(502).json({ error: "توليد الهاشتاجات فشل" }); }
+      const tags = (j.tags || []).slice(0, 12).map(t => ({ tag: String(t.tag || "").slice(0, 60), why: String(t.why || "").slice(0, 120), strength: Math.max(0, Math.min(10, Number(t.strength) || 0)) })).filter(t => t.tag).sort((a, b) => b.strength - a.strength);
+      return s.json({ ok: true, mark: "ta-hashtags-v1", tags, copyBlock: tags.map(t => t.tag).join(" ") });
+    } catch (e) { return s.status(502).json({ error: "الهاشتاجات فشلت" }); }
+  }
+  if ("trends" === o) {
+    try {
+      const xml = await tfetch("https://trends.google.com/trending/rss?geo=EG", { headers: { "User-Agent": "Mozilla/5.0" } }, 10000).then(x => x.text()).catch(() => "");
+      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 15).map(m => {
+        const title = dec((m[1].match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/) || [])[1] || "").trim();
+        const traffic = ((m[1].match(/<ht:approx_traffic>([^<]+)/) || [])[1] || "").trim();
+        const news = [...m[1].matchAll(/<ht:news_item_title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/ht:news_item_title>/g)].map(x => dec(x[1]).trim()).slice(0, 2);
+        return { title: title.slice(0, 140), traffic, news };
+      }).filter(x => x.title);
+      if (!items.length) return s.status(502).json({ error: "ترندات جوجل ما ردتش دلوقتي" });
+      return s.json({ ok: true, mark: "ta-trends-v1", geo: "مصر", items });
+    } catch (e) { return s.status(502).json({ error: "الترندات فشلت" }); }
+  }
+  if ("settings_get" === o) {
+    const cfg = await memReadJson("ga4.json", {});
+    return s.json({ ok: true, mark: "ta-gtm-v1", ga4Id: cfg.ga4Id || "", ga4PropertyId: cfg.ga4PropertyId || "", gtmId: cfg.gtmId || "", metaPixel: cfg.metaPixel || "", tiktokPixel: cfg.tiktokPixel || "", pinterestTag: cfg.pinterestTag || "", adsenseId: cfg.adsenseId || "", adsenseEnabled: !!cfg.adsenseEnabled });
+  }
+  if ("settings_put" === o) {
+    if (!_isOwner) return s.status(403).json({ error: "الإعدادات لصاحب الحساب بس" });
+    const ga4Id = String(_b.ga4Id || "").trim().toUpperCase();
+    const gtmId = String(_b.gtmId || "").trim().toUpperCase();
+    if (ga4Id && !validGa4Id(ga4Id)) return s.status(400).json({ error: "رقم GA4 شكله G-XXXXXXXXXX" });
+    if (gtmId && !/^GTM-[A-Z0-9]{5,12}$/.test(gtmId)) return s.status(400).json({ error: "رقم GTM شكله GTM-XXXXXXX" });
+    const _prev = await memReadJson("ga4.json", {}); const okW = await memWriteJson("ga4.json", { ga4Id, gtmId, ga4PropertyId: String(_b.ga4PropertyId || _prev.ga4PropertyId || "").replace(/[^0-9]/g, ""), metaPixel: String(_b.metaPixel || _prev.metaPixel || "").replace(/[^0-9]/g, ""), tiktokPixel: String(_b.tiktokPixel || _prev.tiktokPixel || "").replace(/[^a-zA-Z0-9]/g, ""), pinterestTag: String(_b.pinterestTag || _prev.pinterestTag || "").replace(/[^0-9]/g, ""), adsenseId: String(_b.adsenseId || _prev.adsenseId || "").replace(/[^0-9]/g, ""), adsenseEnabled: _b.adsenseEnabled != null ? !!_b.adsenseEnabled : !!_prev.adsenseEnabled }, "T_a analytics settings");
+    return s.json({ ok: okW, mark: "ta-gtm-v1", ga4Id, gtmId, note: "بيتحقن في الصفحات العامة اللي T_a بينشرها بس — مش في التطبيق الخاص" });
+  }
+
+  if ("script_localize" === o) {
+    try {
+      const script = String(_b.script || "").slice(0, 12000); if (!script.trim()) return s.status(400).json({ error: "حط السكريبت" });
+      const to = ["en", "fr", "de", "es", "tr"].includes(_b.to) ? _b.to : "en";
+      const lines = script.split(/\n+/).map(x => x.trim()).filter(Boolean).slice(0, 40);
+      const out = [];
+      for (const ln of lines) { const tr = await translateWithFallback(ln, "ar", to, { gemini: () => _gemText(translatePrompt(ln, "ar", to, []), 1200) }); out.push(tr.ok ? tr.text : ln); }
+      const fmt = sec => { const h = String(Math.floor(sec / 3600)).padStart(2, "0"), m = String(Math.floor(sec % 3600 / 60)).padStart(2, "0"), ss = String(Math.floor(sec % 60)).padStart(2, "0"); return h + ":" + m + ":" + ss + ",000"; };
+      let t = 0; const cues = out.map((ln, i) => { const dur = Math.max(1.2, Math.min(6, ln.split(/\s+/).length / 2.4)); const cue = (i + 1) + "\n" + fmt(t) + " --> " + fmt(t + dur) + "\n" + ln; t += dur; return cue; });
+      const srt = cues.join("\n\n") + "\n";
+      const base = "ta_localized_" + to + "_" + Date.now().toString(36);
+      const up1 = await putStorage(base + ".srt", srt, "text/plain");
+      const up2 = await putStorage(base + ".txt", out.join("\n"), "text/plain");
+      return s.json({ ok: true, mark: "ta-localize-v1", to, lines: out, srt, srtUrl: up1 && up1.ok ? pubUrl(base + ".srt") : null, scriptUrl: up2 && up2.ok ? pubUrl(base + ".txt") : null, totalSeconds: Math.round(t) });
+    } catch (e) { return s.status(502).json({ error: "التوطين فشل" }); }
+  }
+  if ("telegram_settings" === o) {
+    try {
+      const cfg = await memReadJson("telegram.json", {});
+      if (_b.channelId != null) { cfg.channelId = String(_b.channelId).slice(0, 60); await memWriteJson("telegram.json", cfg, "T_a telegram settings"); }
+      return s.json({ ok: true, mark: "ta-telegram-v1", channelId: cfg.channelId || "", tokenSet: !!process.env.TELEGRAM_BOT_TOKEN, note: "توكن البوت بيتحط من الخزنة الآمنة (تفعيل في السيرفر باسم TELEGRAM_BOT_TOKEN) — عمره ما بيتبعت في الشات" });
+    } catch (e) { return s.status(502).json({ error: "إعدادات تيليجرام فشلت" }); }
+  }
+  if ("telegram_announce" === o) {
+    try {
+      if (!process.env.TELEGRAM_BOT_TOKEN) return s.status(400).json({ error: "توكن البوت مش مضبوط — حطه من الخزنة الآمنة" });
+      const cfg = await memReadJson("telegram.json", {});
+      const chatId = String(_b.channelId || cfg.channelId || ""); if (!chatId) return s.status(400).json({ error: "حط رقم القناة الأول" });
+      const text = String(_b.text || "").slice(0, 3000); if (!text.trim()) return s.status(400).json({ error: "اكتب نص الإعلان" });
+      const r = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text }) }, 10000);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) return s.status(502).json({ error: "تيليجرام رفض: " + String(j.description || r.status).slice(0, 120) });
+      return s.json({ ok: true, mark: "ta-telegram-v1", messageId: j.result && j.result.message_id });
+    } catch (e) { return s.status(502).json({ error: "إرسال تيليجرام فشل" }); }
+  }
+  if ("service_health" === o) {
+    const E = process.env; const out = [];
+    const probe = async (name, fn) => { const t0 = Date.now(); try { const ok = await fn(); out.push({ name, ok: !!ok, ms: Date.now() - t0 }); } catch (e) { out.push({ name, ok: false, ms: Date.now() - t0, error: String(e.message || e).slice(0, 80) }); } };
+    await probe("Gemini", async () => { const r = await _gem({ body: { contents: [{ parts: [{ text: "قول: تمام" }] }], generationConfig: { maxOutputTokens: 50 } }, timeoutMs: 15000 }); return !!(r && r.text); });
+    await probe("Groq", async () => { const r = await tfetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + E.GROQ_API_KEY } }, 8000); return r.ok; });
+    await probe("Supabase", async () => { const r = await tfetch(E.SUPABASE_URL + "/rest/v1/messages?select=id&limit=1", { headers: { apikey: E.SUPABASE_KEY, Authorization: "Bearer " + E.SUPABASE_KEY } }, 8000); return r.ok; });
+    await probe("GitHub", async () => { const r = await tfetch("https://api.github.com/user", { headers: { Authorization: "Bearer " + E.GITHUB_TOKEN, "User-Agent": "T_a" } }, 8000); return r.ok; });
+    await probe("Openverse", async () => (await tfetch("https://api.openverse.org/v1/images/?q=test&per_page=1", { headers: { "User-Agent": "T_a/1.0" } }, 8000)).ok);
+    await probe("Open-Meteo", async () => (await tfetch("https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.23&current=temperature_2m", {}, 8000)).ok);
+    await probe("LibreTranslate", async () => { const r = await tfetch("https://libretranslate.com/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: "hello", source: "en", target: "ar" }) }, 8000); return r.ok; });
+    out.push({ name: "Vercel", ok: !!E.VERCEL_TOKEN, ms: 0, note: E.VERCEL_TOKEN ? "مضبوط" : "مش مضبوط" });
+    out.push({ name: "YouTube", ok: !!(E.YT_CLIENT_ID && E.YT_REFRESH_TOKEN), ms: 0, note: E.YT_REFRESH_TOKEN ? "مربوط" : "محتاج موافقة جوجل" });
+    out.push({ name: "Telegram", ok: !!E.TELEGRAM_BOT_TOKEN, ms: 0, note: E.TELEGRAM_BOT_TOKEN ? "التوكن مضبوط" : "حطه من الخزنة" });
+    const log = await memReadJson("health-log.json", []);
+    log.unshift({ at: new Date().toISOString(), results: out.map(x => ({ name: x.name, ok: x.ok, ms: x.ms })) });
+    await memWriteJson("health-log.json", log.slice(0, 50), "T_a health log");
+    return s.json({ ok: true, mark: "ta-health-v1", results: out, testedAt: new Date().toISOString() });
   }
   if("fetch_url"===o){
     try{

@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ابحث في قصص بطاطس</title>
+<style>body{font-family:system-ui,Arial;background:#141414;color:#f5f5f5;max-width:640px;margin:auto;padding:20px}input{width:100%;padding:12px;border-radius:10px;font-size:17px}.card{background:#1e1e1e;border-radius:12px;padding:14px;margin:10px 0}a{color:#d4a017}</style></head>
+<body><h2>🔍 ابحث في قصص بطاطس</h2><input id="q" placeholder="اكتب كلمة من القصة…"><div id="res"></div>
+<script>
+const q=document.getElementById('q'),res=document.getElementById('res');
+async function go(){const r=await fetch('/api/search?action=story_search_public&q='+encodeURIComponent(q.value)).then(x=>x.json()).catch(()=>null);res.innerHTML='';if(!r||!r.ok){res.textContent='البحث فشل.';return;}if(!r.results.length){res.textContent='مفيش نتائج.';return;}r.results.forEach(x=>{const c=document.createElement('div');c.className='card';c.innerHTML='<strong></strong><br>';c.querySelector('strong').textContent=x.title;if(x.youtube){const a=document.createElement('a');a.href=x.youtube;a.target='_blank';a.textContent='شاهد على يوتيوب';c.appendChild(a);}res.appendChild(c);});}
+q.addEventListener('input',go);go();
+</script></body></html>

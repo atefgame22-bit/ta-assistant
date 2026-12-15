@@ -152,7 +152,109 @@ export default async function handler(req, res) {
       } else digestOk = true;
     } catch {}
 
-    return res.json({ ok: posted, posted, id: postId, status: postStatus, model: usedModel, date: today, msgs: msgs.length, openTasks: openTasks.length, manual: !!manual, alertsPosted, digestOk });
+    // 8) ta-automation-v1 + publish-calendar reminder (18:30 Cairo) — best-effort
+    let autoRan = 0, reminderPosted = false;
+    try {
+      const { memReadJson, memWriteJson } = await import("./_vault.js");
+      const { dueSchedules, markRan, cairoParts } = await import("./_extras.js");
+      const { publishTargets, storiesReminderText } = await import("./_extras2.js");
+      const { getStorageText } = await import("./_grant.js");
+      const schedules = await memReadJson("automations.json", []);
+      let state = await memReadJson("automation-state.json", {});
+      const due = dueSchedules(schedules, state, Date.now());
+      for (const sc of due) {
+        try {
+          if (sc.type === "hub_summary") {
+            await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🤖 ملخص أتمتة (" + today + "): آخر " + msgs.length + " رسالة في الغرفة، مهام مفتوحة: " + openTasks.length + "." }) }, 8000);
+          } else if (sc.type === "competitor_scan") {
+            await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🔭 مسح منافسين مجدول (" + today + ") — التفاصيل في مسح الصباح ta_digest_" + today + ".json" }) }, 8000);
+          } else {
+            await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "⏰ أتمتة مستحقة: " + sc.title + " — افتح T_a ودوس «شغّل المستحق» في لوحة الأتمتة للتنفيذ الكامل." }) }, 8000);
+          }
+          state = markRan(state, sc.id, sc._day); autoRan++;
+        } catch {}
+      }
+      if (autoRan) await memWriteJson("automation-state.json", state, "T_a automation state");
+      try {
+        const queue = await memReadJson("publish-queue.json", []);
+        const nowMs = Date.now();
+        const dueQ = (Array.isArray(queue) ? queue : []).filter(x => x.status === "queued" && x.at && new Date(x.at).getTime() <= nowMs + 3600000 && new Date(x.at).getTime() > nowMs - 86400000);
+        for (const q of dueQ.slice(0, 3)) {
+          await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🗓️ موعد نشر مجدول قرب: «" + q.title + "» على " + (q.platforms || []).join("، ") + " — الموعد: " + q.at + ". التنفيذ بعد بوابة 9+ وكلمة تيفا." }) }, 8000).catch(() => {});
+        }
+      } catch {}
+      try {
+        const parts0 = cairoParts(Date.now());
+        if (parts0.hour >= 19 && state.pipelineDaily !== false && state.pipelineDay !== today) {
+          let stories = []; try { stories = JSON.parse((await getStorageText("stories.json", 900000)) || "[]"); } catch {}
+          const queued = (Array.isArray(stories) ? stories : []).find(x => x.status === "idea");
+          if (queued) {
+            await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🏭 خط الإنتاج اليومي (19:00): الفكرة الجاية «" + queued.title + "» — افتح T_a ودوس «خط إنتاج تلقائي» لتجهيز السكريبت والحزمة. النشر بعد 9+ وكلمة تيفا." }) }, 8000).catch(() => {});
+          }
+          state.pipelineDay = today; await memWriteJson("automation-state.json", state, "T_a pipeline day");
+        }
+      } catch {}
+      try {
+        const dow = new Date(new Date().toLocaleString("en-US", { timeZone: "Africa/Cairo" })).getDay();
+        if (dow === 5 && state.weeklyDay !== today) {
+          await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "📊 النهاردة الجمعة — تقرير الأداء الأسبوعي جاهز للتوليد من لوحة «أرقام القناة» في T_a (مشاهدات القصص + تحليلات يوتيوب + اقتراحات استراتيجية)." }) }, 8000).catch(() => {});
+          state.weeklyDay = today; await memWriteJson("automation-state.json", state, "T_a weekly state");
+        }
+      } catch {}
+      const parts = cairoParts(Date.now());
+// CRM follow-up reminders (ta-crm-v1)
+  try {
+    const crmTxt = await getStorageText("crm.json", 900000).catch(() => null);
+    if (crmTxt) {
+      const crm = JSON.parse(crmTxt);
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+      const due = (crm.clients || []).filter(c => c.followUp === today && c.status !== "done");
+      if (due.length) await tfetch(SB + "/rest/v1/messages", { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🤝 متابعات عملاء النهاردة:\n" + due.map(c => "• " + c.name + " — " + (c.project || "")).join("\n") }) }, 8000).catch(() => {});
+    }
+  } catch (e) {}
+// newsletter welcome drip (ta-drip-v1)
+try {
+  const nlTxt = await getStorageText("newsletter.json", 900000).catch(() => null);
+  const dripTxt = await getStorageText("drip.json", 900000).catch(() => null);
+  if (nlTxt && dripTxt && process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) {
+    const nl = JSON.parse(nlTxt); const drip = JSON.parse(dripTxt);
+    const { sendMailSmtp } = await import("./_extras2.js");
+    let changed = false;
+    for (const sub of (nl.subscribers || [])) {
+      if (!sub.confirmed || !sub.confirmedAt) continue;
+      const stage = sub.dripStage || 0;
+      const msg = (drip.messages || [])[stage];
+      if (!msg) continue;
+      const dueAt = Date.parse(sub.confirmedAt) + (msg.delayDays || 0) * 86400000;
+      if (Date.now() >= dueAt) { try { await sendMailSmtp(process.env.GMAIL_USER, process.env.GMAIL_APP_PASSWORD, sub.email, msg.subject, msg.body); sub.dripStage = stage + 1; changed = true; } catch (e) {} }
+    }
+    if (changed) { const { putStorage } = await import("./_grant.js"); await putStorage("newsletter.json", JSON.stringify(nl), "application/json").catch(() => {}); }
+  }
+} catch (e) {}
+// uptime monitor (ta-uptime-v1)
+try {
+  const _targets = [["T_a", "https://zx-assistant-thigo3.vercel.app/version.json"], ["المنصة العامة", "https://batatas-public-thigo3.vercel.app"]];
+  const _res = [];
+  for (const [_n, _u] of _targets) { const _t0 = Date.now(); try { const _r = await tfetch(_u, {}, 8000); _res.push({ name: _n, url: _u, ok: _r.ok, status: _r.status, ms: Date.now() - _t0 }); } catch (e) { _res.push({ name: _n, url: _u, ok: false, status: 0, ms: Date.now() - _t0 }); } }
+  const _doc = await memReadJson("uptime.json", { checks: [] });
+  const _prev = (_doc.checks || [])[0];
+  _doc.checks.unshift({ at: new Date().toISOString(), results: _res }); _doc.checks = _doc.checks.slice(0, 200);
+  await memWriteJson("uptime.json", _doc);
+  const _down = _res.filter(x => !x.ok);
+  const _wasDown = _prev && (_prev.results || []).some(x => !x.ok);
+  if (_down.length) await tfetch(SB + "/rest/v1/messages", { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🚨 مراقبة التوفر: " + _down.map(x => x.name + " واقع (" + x.status + ")").join("، ") }) }, 8000).catch(() => {});
+  else if (_wasDown) await tfetch(SB + "/rest/v1/messages", { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "✅ مراقبة التوفر: كل المواقع رجعت شغالة" }) }, 8000).catch(() => {});
+} catch (e) {}
+      const reminderOn = schedules.some(x => x.id === "publish_reminder" ? x.enabled : false) || !schedules.some(x => x.id === "publish_reminder");
+      if (parts.hour >= 18 && reminderOn && (!state.reminderDay || state.reminderDay !== today)) {
+        let stories = []; try { stories = JSON.parse((await getStorageText("stories.json", 900000)) || "[]"); } catch {}
+        const targets = publishTargets(Array.isArray(stories) ? stories : [], today);
+        const p = await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: storiesReminderText(targets, today) }) }, 8000);
+        if (p.ok) { reminderPosted = true; state.reminderDay = today; await memWriteJson("automation-state.json", state, "T_a reminder state"); }
+      }
+    } catch {}
+
+    return res.json({ ok: posted, posted, id: postId, status: postStatus, model: usedModel, date: today, msgs: msgs.length, openTasks: openTasks.length, manual: !!manual, alertsPosted, digestOk, autoRan, reminderPosted });
   } catch (e) {
     return res.status(500).json({ error: String(e.message || e) });
   }
