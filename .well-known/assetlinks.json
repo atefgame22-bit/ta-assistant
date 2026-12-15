@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.ta.assistant",
+        "sha256_cert_fingerprints": ["EA:B5:FF:97:D3:9E:CF:1C:DB:C2:F9:58:09:68:49:2E:40:C6:B7:E5:4D:E8:66:CA:DB:82:94:EF:AC:21:C7:F4"]
+      }
+    }]

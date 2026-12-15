@@ -58,3 +58,39 @@ if($('scBtn'))$('scBtn').onclick=async()=>{const o=$('scOut');o.textContent='⏳
 
 // ---- scroll follow: auto-scroll while T_a writes + jump button ----
 (function(){const ch=$('chat');if(!ch)return;let follow=true;const btn=document.createElement('button');btn.textContent='⬇️ انزل لآخر الكتابة';btn.className='iconbtn';btn.style.cssText='position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:60;display:none;background:var(--acc,#ffc83c);color:#111;font-weight:bold';document.body.appendChild(btn);function atBottom(){return ch.scrollHeight-ch.scrollTop-ch.clientHeight<120}function go(){ch.scrollTop=ch.scrollHeight;follow=true;btn.style.display='none'}btn.onclick=go;ch.addEventListener('scroll',()=>{follow=atBottom();btn.style.display=follow?'none':'block'});new MutationObserver(()=>{if(follow)ch.scrollTop=ch.scrollHeight;else btn.style.display='block'}).observe(ch,{childList:true,subtree:true,characterData:true});setInterval(()=>{if(follow)ch.scrollTop=ch.scrollHeight},600)})();
+
+// ---- avatar scroll behavior: shrink on scroll down, expand when idle at top ----
+(function(){const wrap=$('avatarWrap'),row=$('avatarRow'),ch=$('chat');if(!wrap||!ch)return;wrap.style.transition='all .45s ease';let idleT=null;function small(){wrap.style.transform='scale(.55)';wrap.style.opacity='.85';if(row)row.style.maxHeight='54px'}function big(){wrap.style.transform='scale(1.35)';wrap.style.opacity='1';if(row)row.style.maxHeight='220px'}function mid(){wrap.style.transform='scale(1)';wrap.style.opacity='1';if(row)row.style.maxHeight='130px'}function arm(){clearTimeout(idleT);idleT=setTimeout(()=>{if(ch.scrollTop<80)big()},4000)}ch.addEventListener('scroll',()=>{if(ch.scrollTop>120)small();else mid();arm()});arm()})();
+
+// ---- production tool: script timer (words -> seconds at noura pace, 60s Short check) ----
+(function(){
+  var host=document.getElementById('ttab-pro'); if(!host) return;
+  var box=document.createElement('div');
+  box.innerHTML='<h4>⏱️ مؤقّت السكريبت (noura)</h4>'
+    +'<textarea id="stIn" rows="4" placeholder="الصق سكريبت الشورت هنا…"></textarea>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">'
+    +'<button class="iconbtn" id="stBtn">احسب المدة</button>'
+    +'<button class="iconbtn" id="stClear">امسح</button></div>'
+    +'<div id="stOut" style="margin-top:8px;font-size:13px;line-height:1.8"></div>';
+  host.appendChild(box);
+  function $(id){return document.getElementById(id)}
+  $('stClear').onclick=function(){$('stIn').value='';$('stOut').textContent='';};
+  $('stBtn').onclick=function(){
+    var txt=($('stIn').value||'').trim(); var out=$('stOut');
+    if(!txt){out.textContent='الصق السكريبت الأول.';return;}
+    var words=txt.split(/\s+/).filter(Boolean).length;
+    var chars=txt.replace(/\s/g,'').length;
+    var lines=txt.split(/\n+/).filter(function(x){return x.trim()}).length;
+    var slow=words/2.0, mid=words/2.4, fast=words/2.8;
+    var hook=(txt.split(/\n+/)[0]||'').trim();
+    var hookWords=hook.split(/\s+/).filter(Boolean).length;
+    var verdict = mid<=52 ? '✅ مناسب لشورت 60 ثانية (فيه مساحة للوقفات والموسيقى)'
+      : mid<=60 ? '⚠️ على الحد — قلّل كام كلمة عشان الوقفات'
+      : '❌ طويل على شورت دقيقة — اختصر أو قسّمه جزأين';
+    var hookVerdict = hookWords<=8 ? '✅ هوك قصير وواضح' : '⚠️ الهوك طويل — أول سطر لازم يشد في 3 ثوانٍ (≤8 كلمات)';
+    out.innerHTML='الكلمات: <b>'+words+'</b> · الحروف: '+chars+' · السطور: '+lines+'<br>'
+      +'المدة التقديرية بصوت noura: <b>'+mid.toFixed(1)+' ثانية</b> (مدى '+fast.toFixed(0)+'–'+slow.toFixed(0)+' ثانية)<br>'
+      +verdict+'<br>أول سطر: '+hookWords+' كلمة — '+hookVerdict;
+  };
+})();
+

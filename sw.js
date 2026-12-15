@@ -1,10 +1,19 @@
-const V = "ta-20261215-0613";
-self.addEventListener("install", e => self.skipWaiting());
-self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).then(() => self.clients.claim())));
+const V = "ta-20261215-0627";
+const STATIC = ["/icon-192.png","/icon-512.png","/manifest.json","/ta-pro.js","/public.html"];
+self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(STATIC)).catch(()=>{}).then(()=>self.skipWaiting())));
+self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k=>k!==V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
-  if (e.request.mode === "navigate" || u.pathname.endsWith("version.json")) {
+  if (e.request.method !== "GET") return;
+  if (e.request.mode === "navigate" || u.pathname.endsWith("version.json") || u.pathname.startsWith("/api/")) {
     e.respondWith(fetch(e.request, { cache: "no-store" }).catch(() => caches.match(e.request)));
+    return;
+  }
+  if (STATIC.includes(u.pathname)) {
+    e.respondWith(caches.match(e.request).then(hit => {
+      const net = fetch(e.request).then(r => { if (r && r.ok) { const cp = r.clone(); caches.open(V).then(c => c.put(e.request, cp)); } return r; }).catch(() => hit);
+      return hit || net;
+    }));
     return;
   }
   e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
