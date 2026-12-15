@@ -254,3 +254,44 @@ export function setupSummary(steps) {
   const list = Array.isArray(steps) ? steps : [];
   return { total: list.length, done: list.filter(s => s.ok).length, taps: list.filter(s => s.needsTap).map(s => s.id) };
 }
+
+// ---------- auto-run setup (Teva 2026-12-16 00:54 Cairo: no taps beyond opening) ----------
+// Server-side steps finish without Teva; Google consent + notification
+// permission stay his taps. State persists server-side so auto-run is
+// idempotent: it runs only until every server-side step reports ok.
+export const SETUP_AUTO_MARK = "ta-setup-auto-v1";
+export const SETUP_STATE_FILE = "setup_state.json";
+export const SERVER_SETUP_IDS = ["vapid", "telegram", "ga4"];
+export function setupServerDone(steps) {
+  const m = {};
+  (Array.isArray(steps) ? steps : []).forEach(s => { m[s.id] = !!s.ok; });
+  return SERVER_SETUP_IDS.every(id => m[id]);
+}
+export function setupAutoShouldRun(state) {
+  return !(state && state.serverDone);
+}
+export function setupStepDone(state, id) {
+  return !!(state && state.steps && state.steps[id]);
+}
+export function setupStateMerge(prev, steps, nowIso) {
+  const p = prev && typeof prev === "object" ? prev : {};
+  const map = { ...(p.steps || {}) };
+  (Array.isArray(steps) ? steps : []).forEach(s => { map[s.id] = !!s.ok; });
+  return {
+    mark: SETUP_AUTO_MARK,
+    steps: map,
+    serverDone: SERVER_SETUP_IDS.every(id => map[id]),
+    at: nowIso || new Date().toISOString(),
+    runs: (p.runs || 0) + 1,
+  };
+}
+// Short Arabic completion line for the chat area. taps: ids still needing
+// Teva's own tap (google consent, notification permission, missing GA4 ID).
+export function setupSummaryLine(summary, taps) {
+  const s = summary || { done: 0, total: 4 };
+  let line = "الإعداد اكتمل: " + s.done + " من " + s.total;
+  const names = { google: "موافقة جوجل", push: "إذن إشعارات الهاتف", ga4: "لصق رقم GA4 في لوحة الإعداد" };
+  const need = (taps || []).map(id => names[id]).filter(Boolean);
+  if (need.length) line += " — باقي دوسة منك: " + need.join("، ");
+  return line;
+}

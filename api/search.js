@@ -7,7 +7,7 @@ import { TRANSLATE_FALLBACK_MARK, CONTENT_MGR_MARK, AUTOMATION_MARK, SCRIPTS_MAR
 import { SENTIMENT_MARK, ERRORLOG_MARK, SEO_MARK, GA4_MARK, STORIES_MARK, ERRORS_FILE, splitComments, sentimentPrompt, parseSentiment, extractComments, findContinuation, appendErrors, seoPrompt, parseSeo, validGa4Id, ga4Snippet, normalizeStory, searchStories, retentionSummary, retentionPrompt, normalizeAbTest, signShare, verifyShare, thumbSeoPrompt, parseThumbSeo, trackAggregate, analyticsSummary, normalizeSubscriber, vapidGenerate, vapidJwt, encryptPushPayload, sendMailSmtp} from "./_extras2.js";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
-import { CICD_MARK, SLACK_MARK, PIPEWRITE_MARK, VULNSCHED_MARK, TGDISCOVER_MARK, GH_OWNER, GH_REPO, SLACK_FILE, VULN_STATE_FILE, mapRuns, tailLines, scrubLog, validSlackWebhook, encSecret, decSecret, slackSend, secLog, validStage, applyStage, applyHold, applyRelease, osvScanAndStore, findStartChat, maskChatId, SETUP_MARK, VAPID_FILE, setVercelEnv, vapidDocEncode, vapidKeys, setupStep, setupSummary } from "./_perms.js";
+import { CICD_MARK, SLACK_MARK, PIPEWRITE_MARK, VULNSCHED_MARK, TGDISCOVER_MARK, GH_OWNER, GH_REPO, SLACK_FILE, VULN_STATE_FILE, mapRuns, tailLines, scrubLog, validSlackWebhook, encSecret, decSecret, slackSend, secLog, validStage, applyStage, applyHold, applyRelease, osvScanAndStore, findStartChat, maskChatId, SETUP_MARK, VAPID_FILE, setVercelEnv, vapidDocEncode, vapidKeys, setupStep, setupSummary, SETUP_AUTO_MARK, SETUP_STATE_FILE, setupServerDone, setupAutoShouldRun, setupStepDone, setupStateMerge, setupSummaryLine } from "./_perms.js";
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
 const _cache=new Map();
 function cacheGet(k){const v=_cache.get(k);if(!v)return null;if(Date.now()-v.t>300000){_cache.delete(k);return null}return v.d}
@@ -563,14 +563,7 @@ if ("drip_get" === o) { const doc = await memReadJson("drip.json", { messages: [
 if ("drip_put" === o) { const msgs = (req.body.messages || []).slice(0, 3).map(m => ({ delayDays: Math.max(0, Math.min(30, +m.delayDays || 0)), subject: String(m.subject || "").slice(0, 150), body: String(m.body || "").slice(0, 5000) })); await memWriteJson("drip.json", { messages: msgs }); return s.json({ ok: true, mark: "ta-drip-v1", messages: msgs }); }
 if ("vapid_gen" === o) { if (!_isOwner) return s.status(403).json({ error: "لصاحب التطبيق بس" }); const keys = vapidGenerate(); return s.json({ ok: true, mark: "ta-push-v1", publicKey: keys.publicKey, privateKey: keys.privateKey, note: "حطهم في إعدادات السيرفر VAPID_PUBLIC_KEY وVAPID_PRIVATE_KEY مرة واحدة — المفتاح الخاص ما يظهرش تاني" }); }
 if ("vapid_public" === o) { const _k = await vapidKeys(); return s.json({ ok: !!_k, mark: SETUP_MARK, publicKey: _k ? _k.pub : "", note: _k ? "" : "مفاتيح الإشعارات لسه مش جاهزة — دوس «إكمال الإعداد»" }); }
-if ("setup_status" === o) {
-  const _k = await vapidKeys();
-  const _tg = await memReadJson("telegram.json", {});
-  const _ga = await memReadJson("ga4.json", {});
-  return s.json({ ok: true, mark: SETUP_MARK, vapid: { configured: !!_k, source: _k ? _k.source : "" }, telegram: { tokenSet: !!process.env.TELEGRAM_BOT_TOKEN, chatKnown: !!(_tg.chatId || process.env.TELEGRAM_CHAT_ID) }, ga4: { ga4Id: _ga.ga4Id || "", gtmId: _ga.gtmId || "", saved: !!(_ga.ga4Id || _ga.gtmId) }, google: { linked: !!process.env.YT_REFRESH_TOKEN, clientReady: !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET) } });
-}
-if ("setup_run" === o) {
-  if (!_isOwner) return s.status(403).json({ error: "إكمال الإعداد لصاحب التطبيق بس" });
+async function runSetupSteps(state, ga4Raw, gtmRaw) {
   const steps = [];
   // 1) VAPID: generate + store server-side + set envs. Private key never returned.
   try {
@@ -584,15 +577,16 @@ if ("setup_run" === o) {
       steps.push(setupStep("vapid", stored, stored ? "اتولدت مفاتيح الإشعارات واتحفظت مشفرة على السيرفر" + (envPub && envPriv ? " + اتضبطت في متغيرات Vercel" : " (متغيرات Vercel ما اتأكدتش — الشغل شغال من الحفظ السيرفري)") : "حفظ المفاتيح على السيرفر فشل — جرّب تاني"));
     }
   } catch (e) { steps.push(setupStep("vapid", false, "توليد مفاتيح الإشعارات فشل — جرّب تاني")); }
-  // 2) Telegram: discover chat + test send.
+  // 2) Telegram: discover chat + test send. Skipped once state says done (no test spam).
   try {
-    if (!process.env.TELEGRAM_BOT_TOKEN) steps.push(setupStep("telegram", false, "توكن البوت مش مضبوط على السيرفر لسه", true));
+    if (setupStepDone(state, "telegram")) steps.push(setupStep("telegram", true, "تيليجرام جاهز من قبل — المحادثة معروفة والاختبار وصل"));
+    else if (!process.env.TELEGRAM_BOT_TOKEN) steps.push(setupStep("telegram", false, "توكن البوت مش مضبوط على السيرفر لسه", true));
     else {
       const upd = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/getUpdates?limit=50", {}, 12000).then(r => r.json()).catch(() => ({}));
       if (!upd.ok) steps.push(setupStep("telegram", false, "تيليجرام رفض الطلب — اتأكد إن التوكن صح"));
       else {
         const found = findStartChat(upd.result || []);
-        if (!found) steps.push(setupStep("telegram", false, "مفيش رسايل للبوت لسه — افتح البوت وابعت /start وبعدين دوس إكمال الإعداد تاني", true));
+        if (!found) steps.push(setupStep("telegram", false, "مفيش رسايل للبوت لسه — افتح البوت وابعت /start وبعدين افتح التطبيق تاني", true));
         else {
           const cfg = await memReadJson("telegram.json", {});
           cfg.chatId = found.chatId; cfg.discoveredFrom = found.from; cfg.discoveredAt = new Date().toISOString();
@@ -608,11 +602,12 @@ if ("setup_run" === o) {
   // 3) GA4/GTM: save typed IDs (fall back to saved), confirm by re-reading.
   try {
     const prev = await memReadJson("ga4.json", {});
-    const ga4Id = String(_b.ga4Id || prev.ga4Id || "").trim().toUpperCase();
-    const gtmId = String(_b.gtmId || prev.gtmId || "").trim().toUpperCase();
-    if (ga4Id && !validGa4Id(ga4Id)) steps.push(setupStep("ga4", false, "رقم GA4 شكله G-XXXXXXXXXX — صححه ودوس تاني", true));
-    else if (gtmId && !/^GTM-[A-Z0-9]{5,12}$/.test(gtmId)) steps.push(setupStep("ga4", false, "رقم GTM شكله GTM-XXXXXXX — صححه ودوس تاني", true));
-    else if (!ga4Id && !gtmId) steps.push(setupStep("ga4", false, "لسه مفيش رقم GA4 — الصقه في الخانة ودوس إكمال الإعداد", true));
+    const ga4Id = String(ga4Raw || prev.ga4Id || "").trim().toUpperCase();
+    const gtmId = String(gtmRaw || prev.gtmId || "").trim().toUpperCase();
+    if (ga4Id && !validGa4Id(ga4Id)) steps.push(setupStep("ga4", false, "رقم GA4 شكله G-XXXXXXXXXX — صححه في لوحة الإعداد", true));
+    else if (gtmId && !/^GTM-[A-Z0-9]{5,12}$/.test(gtmId)) steps.push(setupStep("ga4", false, "رقم GTM شكله GTM-XXXXXXX — صححه في لوحة الإعداد", true));
+    else if (!ga4Id && !gtmId) steps.push(setupStep("ga4", false, "لسه مفيش رقم GA4 — الصقه في لوحة الإعداد مرة واحدة", true));
+    else if (setupStepDone(state, "ga4") && prev.ga4Id === ga4Id && prev.gtmId === gtmId) steps.push(setupStep("ga4", true, "أرقام التحليلات محفوظة من قبل: " + [ga4Id, gtmId].filter(Boolean).join(" · ")));
     else {
       const okW = await memWriteJson("ga4.json", { ...prev, ga4Id, gtmId }, "T_a analytics settings (setup)");
       const back = await memReadJson("ga4.json", {});
@@ -623,9 +618,49 @@ if ("setup_run" === o) {
   // 4) Google link: status only — consent is Teva's tap on Google's page.
   const gLinked = !!process.env.YT_REFRESH_TOKEN;
   const gReady = !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET);
-  steps.push(setupStep("google", gLinked, gLinked ? "حساب جوجل مربوط" : gReady ? "محتاج موافقتك على صفحة جوجل — دوس «اربط جوجل» تحت" : "الربط محتاج YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel الأول", !gLinked));
+  steps.push(setupStep("google", gLinked, gLinked ? "حساب جوجل مربوط" : gReady ? "محتاج موافقتك على صفحة جوجل" : "الربط محتاج YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel الأول", !gLinked));
+  return steps;
+}
+function setupTaps(steps, pushGranted) {
+  const taps = [];
+  (steps || []).forEach(s => { if (s.needsTap && !s.ok) taps.push(s.id); });
+  const vapidOk = (steps || []).some(s => s.id === "vapid" && s.ok);
+  if (vapidOk && !pushGranted) taps.push("push");
+  return taps;
+}
+if ("setup_status" === o) {
+  const _k = await vapidKeys();
+  const _tg = await memReadJson("telegram.json", {});
+  const _ga = await memReadJson("ga4.json", {});
+  const _st = await memReadJson(SETUP_STATE_FILE, {});
+  return s.json({ ok: true, mark: SETUP_MARK, autoMark: SETUP_AUTO_MARK, state: _st, vapid: { configured: !!_k, source: _k ? _k.source : "" }, telegram: { tokenSet: !!process.env.TELEGRAM_BOT_TOKEN, chatKnown: !!(_tg.chatId || process.env.TELEGRAM_CHAT_ID) }, ga4: { ga4Id: _ga.ga4Id || "", gtmId: _ga.gtmId || "", saved: !!(_ga.ga4Id || _ga.gtmId) }, google: { linked: !!process.env.YT_REFRESH_TOKEN, clientReady: !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET) } });
+}
+if ("setup_run" === o) {
+  if (!_isOwner) return s.status(403).json({ error: "إكمال الإعداد لصاحب التطبيق بس" });
+  const state = await memReadJson(SETUP_STATE_FILE, {});
+  const steps = await runSetupSteps(state, _b.ga4Id, _b.gtmId);
+  const next = setupStateMerge(state, steps);
+  await memWriteJson(SETUP_STATE_FILE, next, "T_a setup state (manual run)");
   await secLog("setup_run", steps.map(x => x.id + ":" + (x.ok ? "ok" : "fail")).join(" "));
-  return s.json({ ok: true, mark: SETUP_MARK, steps, summary: setupSummary(steps), google: { linked: gLinked, clientReady: gReady } });
+  const summary = setupSummary(steps);
+  return s.json({ ok: true, mark: SETUP_MARK, steps, summary, state: next, google: { linked: !!process.env.YT_REFRESH_TOKEN, clientReady: !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET) } });
+}
+if ("setup_auto" === o) {
+  if (!_isOwner) return s.status(403).json({ error: "الإعداد التلقائي لصاحب التطبيق بس" });
+  const state = await memReadJson(SETUP_STATE_FILE, {});
+  const gLinked = !!process.env.YT_REFRESH_TOKEN;
+  const gReady = !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET);
+  if (!setupAutoShouldRun(state)) {
+    const steps = ["vapid", "telegram", "ga4"].map(id => setupStep(id, true, "جاهز من قبل")).concat([setupStep("google", gLinked, gLinked ? "حساب جوجل مربوط" : "محتاج موافقتك على صفحة جوجل", !gLinked)]);
+    const summary = setupSummary(steps);
+    return s.json({ ok: true, mark: SETUP_AUTO_MARK, ran: false, steps, summary, line: setupSummaryLine(summary, setupTaps(steps, !!_b.pushGranted)), state, google: { linked: gLinked, clientReady: gReady } });
+  }
+  const steps = await runSetupSteps(state, _b.ga4Id, _b.gtmId);
+  const next = setupStateMerge(state, steps);
+  await memWriteJson(SETUP_STATE_FILE, next, "T_a setup state (auto run)");
+  await secLog("setup_auto", steps.map(x => x.id + ":" + (x.ok ? "ok" : "fail")).join(" ") + " serverDone:" + next.serverDone);
+  const summary = setupSummary(steps);
+  return s.json({ ok: true, mark: SETUP_AUTO_MARK, ran: true, steps, summary, line: setupSummaryLine(summary, setupTaps(steps, !!_b.pushGranted)), state: next, google: { linked: gLinked, clientReady: gReady } });
 }
 if ("banners_get" === o) { const doc = await memReadJson("banners.json", { banners: [] }); return s.json({ ok: true, mark: "ta-banners-v1", banners: doc.banners }); }
 if ("banners_put" === o) { const doc = await memReadJson("banners.json", { banners: [] }); if (req.body.deleteId) doc.banners = doc.banners.filter(x => x.id !== req.body.deleteId); else { const b = req.body.banner || {}; const nt = { id: String(b.id || ("bn" + Date.now().toString(36))), text: String(b.text || "").slice(0, 200), link: String(b.link || "").slice(0, 500), kind: ["story", "quiz", "live", "info"].includes(b.kind) ? b.kind : "info", start: String(b.start || "").slice(0, 30), end: String(b.end || "").slice(0, 30), enabled: b.enabled !== false }; const i = doc.banners.findIndex(x => x.id === nt.id); if (i >= 0) doc.banners[i] = nt; else doc.banners.unshift(nt); } await memWriteJson("banners.json", doc); return s.json({ ok: true, mark: "ta-banners-v1", banners: doc.banners }); }

@@ -68,6 +68,47 @@
     renderPush(r.vapid.configured);
   }
 
+  async function startGoogle(gmailChk, fb, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = 'بنجهّز رابط جوجل…'; }
+    var a = await deployApi({ action: 'youtube_auth_url', gmail: !!(gmailChk && gmailChk.checked) }).catch(function () { return null; });
+    if (btn) { btn.disabled = false; btn.textContent = '🔗 اربط جوجل — موافقة جوجل'; }
+    if (fb) {
+      fb.innerHTML = '';
+      if (!a || !a.ok || !a.url) { fb.appendChild(el('p', 'ta22bad', (a && a.error) || 'رابط الموافقة فشل — جرّب تاني')); return; }
+      fb.appendChild(el('p', null, 'بنودّيك لصفحة موافقة جوجل في نفس التبويب… لو ما اتحركتش، دوس الرابط ده:'));
+      var lnk = el('a', null, '🔗 افتح موافقة جوجل'); lnk.href = a.url; lnk.style.cssText = 'display:block;font-weight:700;color:var(--accent,#ffc83c);padding:10px 0';
+      fb.appendChild(lnk);
+      var cp = el('button', 'ta22btn', '📋 نسخ رابط الموافقة');
+      cp.onclick = function () { try { navigator.clipboard.writeText(a.url); cp.textContent = '✓ اتنسخ — الصقه في المتصفح'; } catch (e) { cp.textContent = 'النسخ فشل — دوس الرابط فوق'; } };
+      fb.appendChild(cp);
+    } else if (!a || !a.ok || !a.url) { return; }
+    try { sessionStorage.setItem('ta_google_linking', '1'); } catch (e) {}
+    setTimeout(function () { window.location.assign(a.url); }, 350);
+  }
+
+  async function enablePush(fb, btn) {
+    if (btn) btn.disabled = true;
+    if (fb) fb.innerHTML = 'بنفعّل الإشعارات…';
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('المتصفح ده ما بيدعمش إشعارات الدفع');
+      var perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error('إذن الإشعارات اترفض — فعّله من إعدادات المتصفح');
+      var pk = await api({ action: 'vapid_public' });
+      if (!pk.ok || !pk.publicKey) throw new Error('مفتاح الإشعارات مش جاهز — افتح التطبيق تاني وهيتجهز لوحده');
+      var reg = await navigator.serviceWorker.ready;
+      var sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(pk.publicKey) });
+      var r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'push_subscribe', subscription: sub.toJSON() }) });
+      var j = await r.json().catch(function () { return {}; });
+      if (!j.ok) throw new Error(j.error || 'حفظ الاشتراك فشل');
+      if (fb) { fb.innerHTML = ''; fb.appendChild(el('p', 'ta22ok', '✓ إشعارات الهاتف مفعّلة — إشعار عند نشر قصة جديدة.')); }
+      return true;
+    } catch (e) {
+      if (fb) { fb.innerHTML = ''; fb.appendChild(el('p', 'ta22bad', String(e.message || e))); }
+      return false;
+    } finally { if (btn) btn.disabled = false; }
+  }
+
   function renderGoogle(g) {
     googleBox.innerHTML = '';
     if (g && g.linked) { googleBox.appendChild(el('p', 'ta22ok', '✓ حساب جوجل مربوط — يوتيوب جاهز.')); return; }
@@ -78,21 +119,7 @@
     googleBox.appendChild(gm);
     var go = el('button', 'ta22btn primary', '🔗 اربط جوجل — موافقة جوجل');
     var fb = el('div');
-    go.onclick = async function () {
-      go.disabled = true; go.textContent = 'بنجهّز رابط جوجل…';
-      var a = await deployApi({ action: 'youtube_auth_url', gmail: !!chk.checked }).catch(function () { return null; });
-      go.disabled = false; go.textContent = '🔗 اربط جوجل — موافقة جوجل';
-      fb.innerHTML = '';
-      if (!a || !a.ok || !a.url) { fb.appendChild(el('p', 'ta22bad', (a && a.error) || 'رابط الموافقة فشل — جرّب تاني')); return; }
-      fb.appendChild(el('p', null, 'بنودّيك لصفحة موافقة جوجل في نفس التبويب… لو ما اتحركتش، دوس الرابط ده:'));
-      var lnk = el('a', null, '🔗 افتح موافقة جوجل'); lnk.href = a.url; lnk.style.cssText = 'display:block;font-weight:700;color:var(--accent,#ffc83c);padding:10px 0';
-      fb.appendChild(lnk);
-      var cp = el('button', 'ta22btn', '📋 نسخ رابط الموافقة');
-      cp.onclick = function () { try { navigator.clipboard.writeText(a.url); cp.textContent = '✓ اتنسخ — الصقه في المتصفح'; } catch (e) { cp.textContent = 'النسخ فشل — دوس الرابط فوق'; } };
-      fb.appendChild(cp);
-      try { sessionStorage.setItem('ta_google_linking', '1'); } catch (e) {}
-      setTimeout(function () { window.location.assign(a.url); }, 350);
-    };
+    go.onclick = function () { startGoogle(chk, fb, go); };
     googleBox.appendChild(go); googleBox.appendChild(fb);
   }
 
@@ -101,32 +128,13 @@
     if (!vapidReady) { pushBox.appendChild(el('p', null, 'بعد «إكمال الإعداد» هيظهر هنا زرار تفعيل إشعارات الهاتف.')); return; }
     var btn = el('button', 'ta22btn primary', '🔔 فعّل إشعارات الهاتف');
     var fb = el('div');
-    btn.onclick = async function () {
-      btn.disabled = true; fb.innerHTML = 'بنفعّل الإشعارات…';
-      try {
-        if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('المتصفح ده ما بيدعمش إشعارات الدفع');
-        var perm = await Notification.requestPermission();
-        if (perm !== 'granted') throw new Error('إذن الإشعارات اترفض — فعّله من إعدادات المتصفح');
-        var pk = await api({ action: 'vapid_public' });
-        if (!pk.ok || !pk.publicKey) throw new Error('مفتاح الإشعارات مش جاهز — دوس «إكمال الإعداد» الأول');
-        var reg = await navigator.serviceWorker.ready;
-        var sub = await reg.pushManager.getSubscription();
-        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(pk.publicKey) });
-        var r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'push_subscribe', subscription: sub.toJSON() }) });
-        var j = await r.json().catch(function () { return {}; });
-        if (!j.ok) throw new Error(j.error || 'حفظ الاشتراك فشل');
-        fb.innerHTML = ''; fb.appendChild(el('p', 'ta22ok', '✓ إشعارات الهاتف مفعّلة — إشعار عند نشر قصة جديدة.'));
-      } catch (e) {
-        fb.innerHTML = ''; fb.appendChild(el('p', 'ta22bad', String(e.message || e)));
-      }
-      btn.disabled = false;
-    };
+    btn.onclick = function () { enablePush(fb, btn); };
     pushBox.appendChild(btn); pushBox.appendChild(fb);
   }
 
   function render() {
     var b = P.body; b.innerHTML = '';
-    b.appendChild(el('p', null, 'ضغطة واحدة بتكمل الإعداد على السيرفر: مفاتيح الإشعارات، اكتشاف تيليجرام واختباره، حفظ أرقام التحليلات. ربط جوجل بيحتاج موافقتك على صفحة جوجل نفسها بس.'));
+    b.appendChild(el('p', null, 'الإعداد بيشتغل لوحده أول ما تفتح التطبيق: مفاتيح الإشعارات، اكتشاف تيليجرام واختباره، حفظ أرقام التحليلات. الزرار ده لإعادة التشغيل يدويًا عند الحاجة. ربط جوجل بيحتاج موافقتك على صفحة جوجل نفسها بس.'));
     secTitle(b, '📋 حالة الإعداد');
     statusBox = el('div'); b.appendChild(statusBox);
     secTitle(b, '📈 أرقام التحليلات (الصق مرة واحدة)');
@@ -161,6 +169,63 @@
 
   function open() { P.wrap.classList.add('open'); render(); }
 
+  // ---- auto-run on owner load (Teva 2026-12-16 00:54: no taps beyond opening) ----
+  var _autoStarted = false;
+  function pushGranted() { try { return ('Notification' in window) && Notification.permission === 'granted'; } catch (e) { return false; } }
+  function showAutoLine(r) {
+    var chat = document.getElementById('chat');
+    if (!chat || document.getElementById('ta27autoLine')) return;
+    var taps = [];
+    (r.steps || []).forEach(function (s) { if (s.needsTap && !s.ok) taps.push(s.id); });
+    var vapidOk = (r.steps || []).some(function (s) { return s.id === 'vapid' && s.ok; });
+    if (vapidOk && !pushGranted()) taps.push('push');
+    var line = r.line || ('الإعداد اكتمل: ' + ((r.summary && r.summary.done) || 0) + ' من ' + ((r.summary && r.summary.total) || 4));
+    var d = el('div', 'msg bot'); d.id = 'ta27autoLine';
+    d.appendChild(el('div', null, '✅ ' + line));
+    var fb = el('div');
+    if (taps.indexOf('google') >= 0 && r.google && r.google.clientReady) {
+      var gb = el('button', 'act', '🔗 موافقة جوجل');
+      gb.onclick = function () { startGoogle(null, fb, gb); };
+      d.appendChild(gb);
+    }
+    if (taps.indexOf('push') >= 0) {
+      var pb = el('button', 'act', '🔔 إذن إشعارات الهاتف');
+      pb.onclick = async function () { var ok = await enablePush(fb, pb); if (ok) pb.remove(); };
+      d.appendChild(pb);
+    }
+    if (taps.indexOf('ga4') >= 0) {
+      var ab = el('button', 'act', '📈 الصق رقم GA4');
+      ab.onclick = open;
+      d.appendChild(ab);
+    }
+    d.appendChild(fb);
+    chat.appendChild(d);
+    chat.scrollTop = chat.scrollHeight;
+  }
+  async function autoSetup() {
+    if (_autoStarted) return;
+    if (!tok()) return;
+    _autoStarted = true;
+    var ga = '', gtm = '';
+    try { ga = sessionStorage.getItem('ta27_ga4') || ''; gtm = sessionStorage.getItem('ta27_gtm') || ''; } catch (e) {}
+    var r = await api({ action: 'setup_auto', ga4Id: ga, gtmId: gtm, pushGranted: pushGranted() }).catch(function () { return null; });
+    if (!r || !r.ok) return; // non-owner or transient — stay silent
+    var shown = false;
+    try { shown = sessionStorage.getItem('ta27_auto_shown') === '1'; } catch (e) {}
+    if (r.ran || !shown) {
+      showAutoLine(r);
+      try { sessionStorage.setItem('ta27_auto_shown', '1'); } catch (e) {}
+    }
+  }
+  function autoSetupWait() {
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      if (tok()) { clearInterval(iv); autoSetup(); }
+      else if (tries > 20) clearInterval(iv);
+    }, 1500);
+  }
+
   function addButtons() {
     var drawer = document.getElementById('taDrawer');
     if (drawer && !document.getElementById('ta27quickBtn')) {
@@ -193,7 +258,7 @@
       }
     }
   }
-  function init() { addButtons(); setTimeout(addButtons, 1500); setTimeout(addButtons, 4000); }
+  function init() { addButtons(); setTimeout(addButtons, 1500); setTimeout(addButtons, 4000); autoSetupWait(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.__ta27 = { mark: 'ta-setup-v1', open: open };
+  window.__ta27 = { mark: 'ta-setup-auto-v1', open: open, auto: autoSetup };
 })();
