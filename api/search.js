@@ -124,9 +124,14 @@ export default async function e(req,s){
         let tracks=[]; try{tracks=JSON.parse(m[1].replace(/\\u0026/g,"&"))}catch{}
         const pick=tracks.find(x=>/^ar/.test(x.languageCode||""))||tracks[0];
         if(!pick||!pick.baseUrl) return s.json({ok:true,mark:_researchMark,videoId:vid,hasCaptions:false,text:"",ms:Date.now()-t0});
-        const cj=await tfetch(pick.baseUrl+"&fmt=json3",{},9000).then(x=>x.json()).catch(()=>({}));
-        const lines=(cj.events||[]).map(ev=>({t:Math.round((ev.tStartMs||0)/1000),x:(ev.segs||[]).map(sg=>sg.utf8||"").join("").replace(/\s+/g," ").trim()})).filter(x=>x.x);
+        let lines=[];
+        for(const tr of [pick,...tracks.filter(x=>x!==pick)].slice(0,3)){
+          const cj=await tfetch(tr.baseUrl+"&fmt=json3",{headers:{"User-Agent":"Mozilla/5.0","Referer":"https://www.youtube.com/watch?v="+vid}},9000).then(x=>x.json()).catch(()=>({}));
+          lines=(cj.events||[]).map(ev=>({t:Math.round((ev.tStartMs||0)/1000),x:(ev.segs||[]).map(sg=>sg.utf8||"").join("").replace(/\s+/g," ").trim()})).filter(x=>x.x);
+          if(lines.length){pick.languageCode=tr.languageCode;pick.kind=tr.kind;break}
+        }
         const text=lines.map(x=>x.x).join(" ").slice(0,20000);
+        if(!text) return s.json({ok:true,mark:_researchMark,videoId:vid,hasCaptions:true,blocked:true,langs:tracks.map(x=>x.languageCode+(x.kind==="asr"?"/auto":"")).slice(0,12),text:"",note:"الفيديو عنده ترجمة ("+tracks.length+" مسار) بس يوتيوب حاجب جلب النص من السيرفر — أميليا تقدر تجيبها بأداة Agent-Reach عندها، ابعتلها الرابط",ms:Date.now()-t0});
         return s.json({ok:true,mark:_researchMark,videoId:vid,hasCaptions:true,lang:pick.languageCode||"",auto:pick.kind==="asr",lines:lines.slice(0,300),text,chars:text.length,ms:Date.now()-t0});
       }
       if("github_read"===o){
