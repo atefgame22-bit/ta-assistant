@@ -2,6 +2,11 @@ import t from "crypto";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
+const _cache=new Map();
+function cacheGet(k){const v=_cache.get(k);if(!v)return null;if(Date.now()-v.t>300000){_cache.delete(k);return null}return v.d}
+function cacheSet(k,d){_cache.set(k,{t:Date.now(),d});if(_cache.size>40){const first=_cache.keys().next().value;_cache.delete(first)}}
+function domainOf(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch{return ""}}
+function langOf(t){const ar=(String(t||"").match(/[\u0600-\u06FF]/g)||[]).length;const en=(String(t||"").match(/[A-Za-z]/g)||[]).length;return ar>en?"ar":(en>0?"en":"")}
 function blockedHost(e){
   if(!e) return true;
   if(e==="localhost"||e.endsWith(".local")||e.endsWith(".internal")||e==="metadata.google.internal") return true;
@@ -33,7 +38,17 @@ export default async function e(req,s){
       const headings=[...cleaned.matchAll(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi)].map(m=>strip(m[2])).filter(h=>h.length>2).slice(0,12);
       const paras=[...cleaned.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)].map(m=>strip(m[1])).filter(p=>p.length>60);
       const excerpt=paras.slice(0,3).join(" ").slice(0,600);
-      return s.json({ok:res.ok,status:res.status,title,description:desc.slice(0,400),headings,excerpt,text,words:full?full.split(/\s+/).length:0,truncated:full.length>8000,finalUrl:res.url||u.toString()});
+      const published=dec((raw.match(/<meta[^>]+(?:property|name)=["'](?:article:published_time|datePublished|publish-date|date)["'][^>]+content=["']([^"']*)["']/i)||raw.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["'](?:article:published_time|datePublished)["']/i)||raw.match(/"datePublished"\s*:\s*"([^"]+)"/i)||[])[1]||"").trim().slice(0,40);
+      const links=[];const seenL=new Set();
+      for(const m of cleaned.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
+        let href=dec(m[1]).trim();const lt=strip(m[2]).slice(0,80);
+        try{href=new URL(href,u.toString()).toString()}catch{continue}
+        if(!/^https:\/\//i.test(href)||seenL.has(href)||lt.length<3)continue;
+        seenL.add(href);links.push({text:lt,url:href,domain:domainOf(href)});
+        if(links.length>=10)break;
+      }
+      const wordCount=full?full.split(/\s+/).length:0;
+      return s.json({ok:res.ok,status:res.status,title,description:desc.slice(0,400),headings,excerpt,text,words:wordCount,truncated:full.length>8000,finalUrl:res.url||u.toString(),published,links,readingMinutes:Math.max(1,Math.round(wordCount/180)),lang:langOf(full.slice(0,2000))});
     }catch(err){
       const m=String(err.message||err);
       return s.status(/timeout|abort/i.test(m)?504:500).json({error:/timeout|abort/i.test(m)?"الصفحة اتأخرت في الرد، حاول تاني":m});
@@ -42,6 +57,10 @@ export default async function e(req,s){
   try{
     const q=String(a||"").trim();
     if(!q) return s.status(400).json({error:"اكتب كلمة البحث"});
+    const t0=Date.now();
+    const cacheKey=q.toLowerCase().replace(/\s+/g," ");
+    const cached=cacheGet(cacheKey);
+    if(cached) return s.json({...cached,cached:true,ms:Date.now()-t0});
     const lang=/[\u0600-\u06FF]/.test(q)?"ar":"en";
     const [wiki,ddg,ddgHtml]=await Promise.all([
       tfetch(`https://${lang}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=5&format=json`,{headers:{"User-Agent":"T_a/1.0"}},6000).then(x=>x.json()).catch(()=>[]),
@@ -80,8 +99,11 @@ export default async function e(req,s){
       const hit=out.find(x=>x.title===titles[0]);
       if(hit&&sum&&sum.extract) hit.snippet=strip(sum.extract).slice(0,500);
     }
+    out.forEach(r=>{r.domain=domainOf(r.url);r.score=Math.round(score(r)*10)/10});
     const sliced=out.slice(0,8);
     const sources={}; sliced.forEach(r=>{sources[r.source]=(sources[r.source]||0)+1});
-    return s.json({ok:true,results:sliced,count:out.length,sources,wikiLang});
+    const payload={ok:true,results:sliced,count:out.length,sources,wikiLang,cached:false,ms:Date.now()-t0};
+    cacheSet(cacheKey,payload);
+    return s.json(payload);
   }catch(err){return s.status(500).json({error:String(err.message||err)})}
 }

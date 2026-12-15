@@ -240,3 +240,99 @@ if($('scBtn'))$('scBtn').onclick=async()=>{const o=$('scOut');o.textContent='⏳
     o.innerHTML='✅ <b>'+lines.length+' سطر صوت</b> · مدة متوقعة ≈'+totalSec.toFixed(1)+' ثانية '+(totalSec<=60?'✅ داخل الدقيقة':'⚠️ فوق الدقيقة — اختصر')+' · اتنسخت واتنزّلت noura-lines.txt<br>'+lines.map(function(l,i){return (i+1)+'. '+l}).join('<br>');
   };
 })();
+
+// ===== 2026-12-15 hourly: items 88-91 (packaging/retention/SRT/publish checklist) =====
+(function(){
+  function $(id){return document.getElementById(id)}
+  function words(t){return (t||'').trim().split(/\s+/).filter(Boolean)}
+  function esc(t){return String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+  var pane=$('ttab-pro6');
+  if(pane && !$('pkBtn')){
+    var box=document.createElement('div');
+    box.innerHTML='<h4>88) فاحص تغليف النشر (عنوان + وصف + سؤال مثبّت)</h4>'
+    +'<input id="pkTitle" placeholder="عنوان الفيديو" style="width:100%"><textarea id="pkDesc" rows="3" style="width:100%" placeholder="وصف الفيديو…"></textarea><input id="pkPin" placeholder="سؤال التعليق المثبّت" style="width:100%">'
+    +'<button class="iconbtn" id="pkBtn">افحص التغليف /10</button><div id="pkOut" style="font-size:13px;line-height:1.9;margin-top:6px"></div>'
+    +'<h4>89) فاحص عقد الاحتفاظ (هوك 3 ثواني + تويست + لوب)</h4><textarea id="rtIn" rows="5" style="width:100%" placeholder="سطر سكريبت لكل سطر…"></textarea>'
+    +'<button class="iconbtn" id="rtBtn">افحص الاحتفاظ /10</button><div id="rtOut" style="font-size:13px;line-height:1.9;margin-top:6px"></div>'
+    +'<h4>90) مولّد ترجمة SRT من سطور الصوت</h4><textarea id="srtIn" rows="5" style="width:100%" placeholder="سطر ترجمة لكل سطر…"></textarea>'
+    +'<button class="iconbtn" id="srtBtn">ولّد SRT ونزّله</button><div id="srtOut" style="font-size:13px;line-height:1.9;margin-top:6px"></div>'
+    +'<h4>91) قائمة ما قبل النشر</h4><input id="pcTitle" placeholder="اسم الفيديو" style="width:100%">'
+    +'<div style="font-size:13px;line-height:2.1">'
+    +'<label><input type="checkbox" id="pcGate9"> قيّمت أميليا 9/10 أو أعلى</label><br>'
+    +'<label><input type="checkbox" id="pcHub"> الملف النهائي موجود في غرفة الفريق</label><br>'
+    +'<label><input type="checkbox" id="pcAi"> إفصاح الذكاء الاصطناعي مفعّل</label><br>'
+    +'<label><input type="checkbox" id="pcOrig"> سجل الأصالة مكتوب (كليبات أصلية فقط)</label><br>'
+    +'<label><input type="checkbox" id="pcPack"> التغليف عدى فاحص 88 (8/10 أو أعلى)</label><br>'
+    +'<label><input type="checkbox" id="pcPin"> السؤال المثبّت جاهز</label><br>'
+    +'<label><input type="checkbox" id="pcSub"> الترجمة المحروقة سليمة (فاحص 85)</label><br>'
+    +'<label><input type="checkbox" id="pcLoud"> الصوت −16 LUFS والسكوتات مقصوصة</label></div>'
+    +'<button class="iconbtn" id="pcBtn">ولّد قائمة النشر وانسخها</button><div id="pcOut" style="font-size:13px;line-height:1.9;margin-top:6px"></div>';
+    pane.appendChild(box);
+  }
+  var BURN=['الأحلام مش للبيع','العبرة','الدرس المستفاد','لازم نتعلم','نهاية سعيدة','في النهاية اتعلم','نهاية القصة','اتعلم الدرس'];
+  var CUR=['؟','..','ليه','إزاي','ازاي','محدش','سر','الحقيقة','هتصدمك','مش متوقع','فجأة','مفاجأة','اللي حصل'];
+  function hasAny(t,list){t=(t||'');for(var i=0;i<list.length;i++){if(t.indexOf(list[i])>=0)return list[i]}return ''}
+  if($('pkBtn'))$('pkBtn').onclick=function(){
+    var title=($('pkTitle').value||'').trim(), desc=($('pkDesc').value||'').trim(), pin=($('pkPin').value||'').trim(), o=$('pkOut');
+    if(!title){o.textContent='اكتب العنوان الأول.';return;}
+    var score=0, rows=[];
+    var tl=title.length, tw=words(title).length;
+    if(tl>=25&&tl<=70){score+=1;rows.push('✅ طول العنوان مناسب ('+tl+' حرف)')}else{rows.push('⚠️ طول العنوان '+tl+' حرف — خليه بين 25 و70')}
+    var cur=hasAny(title,CUR);
+    if(cur){score+=1.5;rows.push('✅ العنوان بيفتح فضول («'+cur+'»)')}else{rows.push('⚠️ العنوان مقفول — زوّد فضول (سؤال/«اللي حصل»/«محدش كان متوقع»)')}
+    var burn=hasAny(title+' '+desc,BURN);
+    if(!burn){score+=1;rows.push('✅ مفيش حرق للعبرة أو النهاية')}else{rows.push('❌ التغليف بيحرق العبرة («'+burn+'») — شيلها، دي غلطة Short A')}
+    if(/\d/.test(title)||title.indexOf('«')>=0){score+=0.5;rows.push('✅ فيه تفصيلة محددة (رقم/اسم)')}else{rows.push('ℹ️ زوّد تفصيلة محددة: رقم أو اسم شخصية')}
+    if(tw>=5){score+=0.5;rows.push('✅ العنوان محدد مش عام')}else{rows.push('⚠️ العنوان عام — حدّد الحدث')}
+    if(desc.length>=40){score+=1;rows.push('✅ الوصف كافي ('+desc.length+' حرف)')}else{rows.push('⚠️ الوصف قصير — 40 حرف على الأقل')}
+    if(hasAny(desc,['؟','قولنا','شارك','تفتكر','رأيك'])){score+=1;rows.push('✅ الوصف بيدعو للتعليق')}else{rows.push('⚠️ الوصف مفيهوش دعوة تعليق — اسأل سؤال')}
+    if(pin){score+=1;rows.push('✅ فيه سؤال مثبّت')}else{rows.push('❌ مفيش سؤال مثبّت — اكتبه')}
+    if(/؟\s*$/.test(pin)){score+=1;rows.push('✅ السؤال المثبّت بينتهي بـ؟')}else if(pin){rows.push('⚠️ اختم السؤال المثبّت بـ؟')}
+    if(hasAny(pin,['لو كنت','تفتكر','هتعمل','ولا'])){score+=1.5;rows.push('✅ السؤال بيطلب رأي/اختيار')}else if(pin){rows.push('⚠️ خلي السؤال اختيار رأي: «لو كنت مكانه… ولا…؟»')}
+    score=Math.round(score*10)/10;
+    var verdict=score>=8?'✅ جاهز للنشر من ناحية التغليف':(score>=6?'⚠️ عدّل النقط اللي فوق قبل النشر':'❌ أعد التغليف — العنوان/الوصف بيقفلوا الفضول');
+    o.innerHTML='النتيجة: <b>'+score+'/10</b> — '+verdict+'<br>'+rows.join('<br>');
+  };
+  if($('rtBtn'))$('rtBtn').onclick=function(){
+    var lines=($('rtIn').value||'').split(/\n+/).map(function(x){return x.trim()}).filter(Boolean), o=$('rtOut');
+    if(lines.length<3){o.textContent='الصق السكريبت (3 سطور على الأقل).';return;}
+    var rows=[], score=0;
+    var first=words(lines[0]).length;
+    if(first<=9){score+=2;rows.push('✅ الهوك: أول سطر '+first+' كلمة (≈3 ثواني)')}else{rows.push('⚠️ الهوك طويل: أول سطر '+first+' كلمة — اختصره لـ9 أو أقل عشان أول فريم يبقى الحادثة')}
+    if(hasAny(lines[0],['سرق','باع','وقع','اختفى','صرخ','مات','هرب','كسر','ضرب','خطف','جري','بكى','ولّع','انفجر'])||/\d/.test(lines[0])){score+=1;rows.push('✅ أول سطر فيه حادثة/فعل')}else{rows.push('ℹ️ أول سطر محتاج حادثة واضحة (فعل/رقم) في أول 3 ثواني')}
+    var total=lines.reduce(function(a,l){return a+Math.max(1.2,words(l).length/2.4)},0);
+    if(total<=62){score+=2;rows.push('✅ المدة ≈'+total.toFixed(1)+' ثانية (داخل الدقيقة)')}else{rows.push('⚠️ المدة ≈'+total.toFixed(1)+' ثانية — فوق الدقيقة، اختصر')}
+    if(total>=45){score+=1;rows.push('✅ المدة مكتملة (مش قصيرة)')}else{rows.push('ℹ️ المدة قصيرة — زوّد نبضات لحد 45 ثانية على الأقل')}
+    var mid=lines.slice(1,-1).join(' ');
+    if(hasAny(mid,['لكن','فجأة','المفاجأة','طلع','اكتشف','السر','مش زي ما'])){score+=2;rows.push('✅ فيه تويست في النص')}else{rows.push('⚠️ مفيش تويست واضح — زوّد «لكن/فجأة» في النص')}
+    var last=lines[lines.length-1];
+    if(/؟/.test(last)||hasAny(last,['تفتكر','ارجع','من الأول','لو كنت'])){score+=2;rows.push('✅ النهاية سؤال/لوب بيفتح تعليقات')}else{rows.push('⚠️ النهاية مقفولة — اختم بسؤال تعليق أو لوب')}
+    var long=lines.filter(function(l){return words(l).length>22}).length;
+    if(!long){score+=1;rows.push('✅ الإيقاع موحّد (مفيش سطر ساحب)')}else{rows.push('⚠️ '+long+' سطر أطول من 22 كلمة — قسّمها عشان الإيقاع')}
+    score=Math.round(score/11*100)/10;
+    var verdict=score>=8?'✅ عقد الاحتفاظ سليم':(score>=6?'⚠️ عدّل النقط اللي فوق':'❌ أعد كتابة الهوك/التويست قبل أي توليد');
+    o.innerHTML='النتيجة: <b>'+score+'/10</b> — '+verdict+' · '+lines.length+' سطر<br>'+rows.join('<br>');
+  };
+  function srtTs(sec){var ms=Math.round(sec*1000),h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),s=Math.floor(ms%60000/1000),x=ms%1000;function p(n,l){return String(n).padStart(l||2,'0')}return p(h)+':'+p(m)+':'+p(s)+','+p(x,3)}
+  function wrap42(t){if(t.length<=42)return t;var mid=Math.floor(t.length/2),cut=t.lastIndexOf(' ',mid+8);if(cut<10)cut=t.indexOf(' ',mid);if(cut<0)return t;return t.slice(0,cut)+'\n'+t.slice(cut+1)}
+  if($('srtBtn'))$('srtBtn').onclick=function(){
+    var lines=($('srtIn').value||'').split(/\n+/).map(function(x){return x.trim()}).filter(Boolean), o=$('srtOut');
+    if(!lines.length){o.textContent='الصق سطور الترجمة الأول.';return;}
+    var t=0, cues=lines.map(function(l,i){var d=Math.max(1.2,Math.min(6,words(l).length/2.4));var c=(i+1)+'\n'+srtTs(t)+' --> '+srtTs(t+d)+'\n'+wrap42(l);t+=d+0.12;return c});
+    var txt=cues.join('\n\n')+'\n';
+    var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download='subtitles.srt';a.click();
+    if(navigator.clipboard)navigator.clipboard.writeText(txt);
+    o.innerHTML='✅ <b>'+lines.length+' كيو</b> · المدة الكلية ≈'+t.toFixed(1)+' ثانية '+(t<=62?'✅ داخل الدقيقة':'⚠️ فوق الدقيقة')+' · اتنسخت واتنزّلت subtitles.srt<br><span style="opacity:.75">'+esc(cues[0].replace(/\n/g,' · '))+'</span>';
+  };
+  if($('pcBtn'))$('pcBtn').onclick=function(){
+    var name=($('pcTitle').value||'').trim()||'فيديو بدون اسم', o=$('pcOut');
+    var items=[['pcGate9','تقييم أميليا 9/10 أو أعلى'],['pcHub','الملف النهائي في غرفة الفريق'],['pcAi','إفصاح الذكاء الاصطناعي مفعّل'],['pcOrig','سجل الأصالة مكتوب (كليبات أصلية فقط)'],['pcPack','التغليف 8/10 أو أعلى (فاحص 88)'],['pcPin','السؤال المثبّت جاهز'],['pcSub','الترجمة المحروقة سليمة (فاحص 85)'],['pcLoud','الصوت −16 LUFS والسكوتات مقصوصة']];
+    var done=0, rows=items.map(function(it){var ok=$(''+it[0])&&$(it[0]).checked;if(ok)done++;return (ok?'✅ ':'⬜ ')+it[1]});
+    var hardOk=$('pcGate9').checked&&$('pcHub').checked&&$('pcAi').checked&&$('pcPack').checked;
+    var pct=Math.round(done/items.length*100);
+    var verdict=done===items.length?'✅ جاهز للنشر (عند تياغو)':(hardOk?'⚠️ الشروط الصلبة تمام، كمّل الباقي قبل النشر':'❌ ممنوع النشر — شرط صلب ناقص (9/10 أو ملف الغرفة أو الإفصاح أو التغليف)');
+    var txt='قائمة ما قبل النشر — '+name+'\n'+rows.join('\n')+'\nالتقدم: '+done+'/'+items.length+' ('+pct+'%)\nالحكم: '+verdict;
+    if(navigator.clipboard)navigator.clipboard.writeText(txt);
+    o.innerHTML='<b>'+done+'/'+items.length+' ('+pct+'%)</b> — '+verdict+'<br>'+rows.join('<br>')+'<br>اتنسخت القائمة — الصقها في غرفة الفريق مع الملف.';
+  };
+})();
