@@ -129,7 +129,7 @@ export default async function handler(req, res) {
         const scan = [];
         for (const q of queries) {
           try {
-            const r = await tfetch("https://www.youtube.com/youtubei/v1/search?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8", { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" }, body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20250101.00.00", hl: "ar", gl: "EG" } }, query: q }) }, 9000);
+            const r = await tfetch("https://www.youtube.com/youtubei/v1/search?key="+encodeURIComponent(process.env.YT_INNERTUBE_KEY||""), { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" }, body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20250101.00.00", hl: "ar", gl: "EG" } }, query: q }) }, 9000);
             const j = await r.json().catch(() => ({})); const items = []; const seen = new Set();
             const walk = x => { if (!x || typeof x !== "object" || items.length >= 5) return; const v = x.videoRenderer; if (v && v.videoId && !seen.has(v.videoId)) { seen.add(v.videoId); const run = o2 => ((o2 && o2.runs) || []).map(y => y.text).join(""); items.push({ id: v.videoId, title: run(v.title).slice(0, 140), channel: run(v.ownerText || v.longBylineText).slice(0, 60), views: run(v.viewCountText).slice(0, 30), url: "https://www.youtube.com/watch?v=" + v.videoId }); } for (const k in x) walk(x[k]); };
             walk(j); scan.push({ query: q, results: items });
