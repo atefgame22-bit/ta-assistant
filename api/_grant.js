@@ -1,0 +1,175 @@
+// ta-grant-v1 — shared helpers for T_a's expanded grant (Teva, 2026-12-15 23:22–23:23 Cairo).
+// Pure helpers (unit-tested) + room-storage helpers. Underscore file: no extra Vercel function.
+import crypto from "crypto";
+
+export const GRANT_MARK = "ta-grant-v1";
+
+// ---------- pure: versioned pack naming ----------
+export function sanitizeName(n) {
+  return String(n || "").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.{2,}/g, ".").slice(0, 120);
+}
+export function packBase(name) {
+  let b = sanitizeName(name).replace(/\.(md|txt|json)$/i, "");
+  b = b.replace(/_v\d+_ta$/i, "").replace(/_locked$/i, "");
+  return b || "pack";
+}
+export function nextVersionName(existing, name) {
+  const base = packBase(name);
+  const re = new RegExp("^" + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "_v(\\d+)_ta\\.(md|txt)$", "i");
+  let max = 0;
+  for (const e of existing || []) {
+    const m = String(e).match(re);
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return base + "_v" + (max + 1) + "_ta.md";
+}
+
+// ---------- pure: pre-publish checker ----------
+export function checkVideo(m) {
+  const items = [];
+  const w = +m.width || 0, h = +m.height || 0, dur = +m.duration || 0;
+  items.push({ key: "dims", label: "الأبعاد 1080×1920", pass: w === 1080 && h === 1920, value: w + "×" + h });
+  items.push({ key: "dur", label: "المدة ~60 ثانية (55–65)", pass: dur >= 55 && dur <= 65, value: dur ? dur.toFixed(2) + "s" : "—" });
+  const lufs = (m.lufs === null || m.lufs === undefined || isNaN(+m.lufs)) ? null : +m.lufs;
+  items.push({ key: "lufs", label: "الصوت −16 LUFS (±1.5)", pass: lufs !== null && Math.abs(lufs + 16) <= 1.5, value: lufs === null ? "غير مقاس" : lufs.toFixed(2) });
+  items.push({ key: "disclosure", label: "إفصاح الذكاء الاصطناعي في التغليف", pass: hasDisclosure(m.packaging || ""), value: hasDisclosure(m.packaging || "") ? "موجود" : "ناقص" });
+  return { items, pass: items.every(i => i.pass) };
+}
+export function hasDisclosure(t) {
+  const s = String(t || "");
+  return /ذكاء\s*(?:ال)?اصطناعي|محتوى\s*مُولّ?د|AI[-\s]?generated|generated\s*by\s*AI|#AI\b/i.test(s);
+}
+
+// ---------- pure: rating signature ----------
+export function ratingSig(secret, video, score, at) {
+  return crypto.createHmac("sha256", secret || "zx").update("ta-rating:" + video + "|" + score + "|" + at).digest("hex");
+}
+export function ratingRecordName(video) {
+  return "rating_" + sanitizeName(String(video || "").replace(/\.mp4$/i, "")) + ".json";
+}
+export function parseHubRating(messages, video) {
+  // Amelia (sender Muse) posts: RATING9+ <filename>  — T_a code never posts as Muse.
+  const base = sanitizeName(video);
+  for (const m of messages || []) {
+    if (m.sender !== "Muse") continue;
+    const b = String(m.body || "");
+    const mm = b.match(/RATING(\d+(?:\.\d+)?)\+\s+(\S+)/);
+    if (mm && sanitizeName(mm[2]) === base) return { score: parseFloat(mm[1]), by: "Amelia (Hub)", at: m.created_at || "" };
+  }
+  return null;
+}
+
+// ---------- pure: MP4 box probe (duration + dimensions) ----------
+function u32(buf, off) { return buf.readUInt32BE(off); }
+function findBox(buf, type, start, end) {
+  let off = start;
+  while (off + 8 <= end) {
+    let size = u32(buf, off);
+    const t = buf.toString("ascii", off + 4, off + 8);
+    let hdr = 8;
+    if (size === 1) { size = Number(buf.readBigUInt64BE(off + 8)); hdr = 16; }
+    if (size === 0) size = end - off;
+    if (size < hdr || off + size > end + 8) return null;
+    if (t === type) return { start: off + hdr, end: Math.min(off + size, end), size };
+    off += size;
+  }
+  return null;
+}
+export function probeMp4(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 16) return null;
+  const moov = findBox(buf, "moov", 0, buf.length);
+  if (!moov) return null;
+  let duration = null, width = 0, height = 0;
+  const mvhd = findBox(buf, "mvhd", moov.start, moov.end);
+  if (mvhd) {
+    const ver = buf[mvhd.start];
+    if (ver === 1) { const ts = u32(buf, mvhd.start + 20); const du = Number(buf.readBigUInt64BE(mvhd.start + 24)); if (ts) duration = du / ts; }
+    else { const ts = u32(buf, mvhd.start + 12); const du = u32(buf, mvhd.start + 16); if (ts) duration = du / ts; }
+  }
+  let off = moov.start;
+  while (off < moov.end) {
+    const trak = findBox(buf, "trak", off, moov.end);
+    if (!trak) break;
+    const tkhd = findBox(buf, "tkhd", trak.start, trak.end);
+    if (tkhd) {
+      const w = u32(buf, tkhd.end - 8) / 65536, h = u32(buf, tkhd.end - 4) / 65536;
+      if (w > width) { width = Math.round(w); height = Math.round(h); }
+    }
+    off = trak.end;
+  }
+  return { duration, width, height };
+}
+
+// ---------- pure: deadline windows ----------
+export function dueAlerts(items, nowMs) {
+  const out = [];
+  for (const it of items || []) {
+    const t = Date.parse(it.deadline || "");
+    if (isNaN(t)) continue;
+    const diff = t - nowMs;
+    if (diff <= 2 * 3600e3 && diff > -3600e3) out.push({ ...it, window: "2h" });
+    else if (diff <= 24 * 3600e3 && diff > 2 * 3600e3) out.push({ ...it, window: "24h" });
+  }
+  return out;
+}
+export function alertMarker(id, win) { return "⏰ تنبيه موعد [" + id + "|" + win + "]"; }
+
+// ---------- room storage helpers ----------
+export function sb() { return { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_KEY }; }
+export function pubUrl(name) { const { url } = sb(); return url + "/storage/v1/object/public/room-files/chat/" + name; }
+export async function listStorage(limit = 300) {
+  const { url, key } = sb();
+  const r = await fetch(url + "/storage/v1/object/list/room-files", {
+    method: "POST", headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json" },
+    body: JSON.stringify({ prefix: "chat/", limit, offset: 0, sortBy: { column: "created_at", order: "desc" } }),
+    signal: AbortSignal.timeout(12000)
+  });
+  const j = await r.json().catch(() => []);
+  if (!Array.isArray(j)) return [];
+  return j.filter(x => x && x.name && x.id).map(x => ({ name: x.name, size: x.metadata?.size || 0, updated: x.updated_at || x.created_at || "" }));
+}
+export async function putStorage(name, body, contentType) {
+  const { url, key } = sb();
+  const r = await fetch(url + "/storage/v1/object/room-files/chat/" + name, {
+    method: "POST", headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": contentType || "application/octet-stream" },
+    body, signal: AbortSignal.timeout(60000)
+  });
+  return r;
+}
+export async function getStorageText(name, cap = 600000) {
+  const r = await fetch(pubUrl(name), { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) return null;
+  return (await r.text()).slice(0, cap);
+}
+export async function hubPost(body) {
+  const { url, key } = sb();
+  const r = await fetch(url + "/rest/v1/messages", {
+    method: "POST", headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify({ sender: "T_a", body: String(body).slice(0, 4000) }), signal: AbortSignal.timeout(12000)
+  });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, id: Array.isArray(j) ? j[0]?.id : null };
+}
+export async function hubRecent(limit = 200) {
+  const { url, key } = sb();
+  const r = await fetch(url + "/rest/v1/messages?select=id,sender,body,created_at&order=id.desc&limit=" + limit, {
+    headers: { apikey: key, Authorization: "Bearer " + key }, signal: AbortSignal.timeout(12000)
+  });
+  const j = await r.json().catch(() => []);
+  return Array.isArray(j) ? j : [];
+}
+export async function readRating(video) {
+  const name = ratingRecordName(video);
+  const txt = await getStorageText(name, 20000).catch(() => null);
+  if (txt) {
+    try {
+      const rec = JSON.parse(txt);
+      const expect = ratingSig(process.env.APP_SECRET || "zx", rec.video, rec.score, rec.at);
+      if (rec.sig === expect && sanitizeName(rec.video) === sanitizeName(video)) return { rated: true, score: +rec.score, by: rec.by || "", at: rec.at || "", source: "record" };
+    } catch {}
+  }
+  const msgs = await hubRecent(200).catch(() => []);
+  const hub = parseHubRating(msgs, video);
+  if (hub) return { rated: true, score: hub.score, by: hub.by, at: hub.at, source: "hub" };
+  return { rated: false, score: null };
+}

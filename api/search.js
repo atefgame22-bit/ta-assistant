@@ -1,4 +1,6 @@
 import t from "crypto";
+import { geminiGenerate as _gem } from "./_gemini.js";
+import { GRANT_MARK, sanitizeName, nextVersionName, probeMp4, listStorage, putStorage, getStorageText, hubPost, pubUrl } from "./_grant.js";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
@@ -97,6 +99,102 @@ export default async function e(req,s){
       const m=String(err.message||err);
       return s.status(/timeout|abort/i.test(m)?504:500).json({error:/timeout|abort/i.test(m)?"الصفحة اتأخرت في الرد، حاول تاني":m});
     }
+  }
+  const _grantMark=GRANT_MARK;
+  if(["storage_list","storage_read","pack_save","slate_sync","slate_read","media_info","packaging_gen","digest_run"].includes(o)){
+    const t0=Date.now();
+    try{
+      if("storage_list"===o){
+        const kind=String(req.body.kind||"all");
+        const all=await listStorage(400);
+        const filt=all.filter(x=>kind==="video"?/\.mp4$/i.test(x.name):kind==="pack"?/\.(md|txt)$/i.test(x.name)&&!/^rating_|^ta_slate/.test(x.name):true);
+        return s.json({ok:true,mark:_grantMark,files:filt.map(x=>({...x,url:pubUrl(x.name)})).slice(0,200),ms:Date.now()-t0});
+      }
+      if("storage_read"===o){
+        const name=sanitizeName(req.body.name||"");
+        if(!/\.(md|txt|json)$/i.test(name)) return s.status(400).json({error:"القراءة للملفات النصية بس"});
+        const txt=await getStorageText(name);
+        if(txt===null) return s.status(404).json({error:"الملف مش موجود"});
+        return s.json({ok:true,mark:_grantMark,name,text:txt,ms:Date.now()-t0});
+      }
+      if("pack_save"===o){
+        const src=sanitizeName(req.body.name||"pack.md");
+        const content=String(req.body.content||"");
+        const note=String(req.body.note||"").slice(0,600);
+        if(!content.trim()) return s.status(400).json({error:"المحتوى فاضي"});
+        if(content.length>400000) return s.status(400).json({error:"الملف كبير قوي"});
+        const existing=(await listStorage(400)).map(x=>x.name);
+        let name=nextVersionName(existing,src);
+        let up=await putStorage(name,content,"text/markdown; charset=utf-8");
+        if(!up.ok){ name=nextVersionName([...existing,name],src); up=await putStorage(name,content,"text/markdown; charset=utf-8"); }
+        if(!up.ok) return s.status(502).json({error:"الحفظ فشل ("+up.status+") — الأصل المقفول ما اتلمسش"});
+        const hp=await hubPost("✏️ T_a عدّل حزمة برومبت: "+src+" ← نسخة جديدة "+name+(note?"\nالتغيير: "+note:"")+"\nالأصل المقفول زي ما هو — النسخة الجديدة للمراجعة قبل أي توليد.");
+        return s.json({ok:true,mark:_grantMark,name,url:pubUrl(name),hubId:hp.id,ms:Date.now()-t0});
+      }
+      if("slate_sync"===o){
+        const items=Array.isArray(req.body.items)?req.body.items.slice(0,60).map((x,i)=>({id:String(x.id||("d"+i)).slice(0,40),title:String(x.title||"").slice(0,160),deadline:String(x.deadline||"").slice(0,40),owner:String(x.owner||"").slice(0,40)})):[];
+        const body=JSON.stringify({items,updated:new Date().toISOString()},null,2);
+        const r=await fetch(process.env.SUPABASE_URL+"/storage/v1/object/room-files/chat/ta_slate.json",{method:"POST",headers:{apikey:process.env.SUPABASE_KEY,Authorization:"Bearer "+process.env.SUPABASE_KEY,"Content-Type":"application/json","x-upsert":"true"},body,signal:AbortSignal.timeout(12000)});
+        if(!r.ok) return s.status(502).json({error:"حفظ الجدول فشل ("+r.status+")"});
+        return s.json({ok:true,mark:_grantMark,count:items.length,ms:Date.now()-t0});
+      }
+      if("slate_read"===o){
+        const txt=await getStorageText("ta_slate.json",100000);
+        let items=[]; try{items=JSON.parse(txt||"{}").items||[]}catch{}
+        return s.json({ok:true,mark:_grantMark,items,ms:Date.now()-t0});
+      }
+      if("media_info"===o){
+        const name=sanitizeName(req.body.name||"");
+        if(!/\.mp4$/i.test(name)) return s.status(400).json({error:"حط اسم ملف mp4 من تخزين الغرفة"});
+        const u=pubUrl(name);
+        const head=await fetch(u,{headers:{Range:"bytes=0-2097151"},signal:AbortSignal.timeout(20000)});
+        if(!head.ok&&head.status!==206) return s.status(404).json({error:"الملف مش موجود ("+head.status+")"});
+        let buf=Buffer.from(await head.arrayBuffer());
+        let info=probeMp4(buf);
+        if(!info||info.duration===null){
+          const total=+(head.headers.get("content-range")||"").split("/")[1]||0;
+          if(total>buf.length){
+            const tail=await fetch(u,{headers:{Range:"bytes="+Math.max(0,total-3145728)+"-"},signal:AbortSignal.timeout(20000)});
+            if(tail.ok||tail.status===206){ buf=Buffer.concat([buf,Buffer.from(await tail.arrayBuffer())]); info=probeMp4(buf); }
+          }
+        }
+        if(!info) return s.status(422).json({error:"مش قادر أقرأ بيانات الفيديو"});
+        return s.json({ok:true,mark:_grantMark,name,duration:info.duration,width:info.width,height:info.height,ms:Date.now()-t0});
+      }
+      if("packaging_gen"===o){
+        const brief=String(req.body.brief||"").slice(0,3000);
+        if(brief.trim().length<10) return s.status(400).json({error:"اكتب ملخص القصة الأول"});
+        const sys="أنت كاتب تغليف لقناة قصص مصرية قصيرة «بطاطس». من ملخص القصة اكتب بالعربية المصرية: عنوان يوتيوب يفتح فضول من غير ما يحرق النهاية أو المغزى (أقل من 70 حرف)، وصف من 3 سطور ينتهي بسؤال تعليق، تعليق مثبت بسؤال، كابشن تيك توك قصير، نص فيسبوك، و5 هاشتاجات. آخر سطر في الوصف لازم يكون: المحتوى ده مولّد بالذكاء الاصطناعي. رد بصيغة JSON بس بالمفاتيح: title, description, pinned, tiktok, facebook, hashtags (مصفوفة).";
+        let out="";
+        try{
+          const g=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+process.env.GROQ_API_KEY},signal:AbortSignal.timeout(15000),body:JSON.stringify({model:"openai/gpt-oss-20b",messages:[{role:"system",content:sys},{role:"user",content:brief}],max_tokens:1200,temperature:.7})});
+          const gj=await g.json().catch(()=>({})); out=gj.choices?.[0]?.message?.content||"";
+        }catch{}
+        if(!out){ const gr=await _gem({body:{contents:[{parts:[{text:sys+"\n\nملخص القصة:\n"+brief}]}],generationConfig:{maxOutputTokens:1600}},timeoutMs:40000}); out=gr.text||""; }
+        let pack=null; try{ pack=JSON.parse(String(out).match(/\{[\s\S]*\}/)[0]); }catch{}
+        if(!pack||!pack.title) return s.status(502).json({error:"المولّد ما رجعش حزمة صالحة — جرّب تاني"});
+        return s.json({ok:true,mark:_grantMark,pack,ms:Date.now()-t0});
+      }
+      if("digest_run"===o){
+        const queries=["قصص عربية قصيرة شورتس","حكايات مصرية قصيرة","قصص رعب قصيرة شورتس","قصص واقعية مؤثرة قصيرة"];
+        const scan=[];
+        for(const q of queries){
+          try{
+            const r=await tfetch("https://www.youtube.com/youtubei/v1/search?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8",{method:"POST",headers:{"Content-Type":"application/json","User-Agent":"Mozilla/5.0"},body:JSON.stringify({context:{client:{clientName:"WEB",clientVersion:"2.20250101.00.00",hl:"ar",gl:"EG"}},query:q})},9000);
+            const j=await r.json().catch(()=>({})); const items=[]; const seen=new Set();
+            const walk=x=>{ if(!x||typeof x!=="object"||items.length>=5) return; const v=x.videoRenderer; if(v&&v.videoId&&!seen.has(v.videoId)){seen.add(v.videoId);const run=(o2)=>((o2&&o2.runs)||[]).map(y=>y.text).join("");items.push({id:v.videoId,title:run(v.title).slice(0,140),channel:run(v.ownerText||v.longBylineText).slice(0,60),views:run(v.viewCountText).slice(0,30),url:"https://www.youtube.com/watch?v="+v.videoId});} for(const k in x) walk(x[k]); };
+            walk(j); scan.push({query:q,results:items});
+          }catch{ scan.push({query:q,results:[]}); }
+        }
+        const day=new Date().toISOString().slice(0,10);
+        const name="ta_digest_"+day+".json";
+        const body=JSON.stringify({day,generated:new Date().toISOString(),scan},null,2);
+        const up=await fetch(process.env.SUPABASE_URL+"/storage/v1/object/room-files/chat/"+name,{method:"POST",headers:{apikey:process.env.SUPABASE_KEY,Authorization:"Bearer "+process.env.SUPABASE_KEY,"Content-Type":"application/json","x-upsert":"true"},body,signal:AbortSignal.timeout(15000)});
+        const top=scan.flatMap(x=>x.results).slice(0,3).map(x=>"• "+x.title+" ("+x.views+")").join("\n");
+        const hp=await hubPost("🔭 مسح المنافسين اليومي ("+day+") اتحفظ في تخزين الغرفة: "+name+"\nأقوى العناوين دلوقتي:\n"+top);
+        return s.json({ok:up.ok,mark:_grantMark,name,url:pubUrl(name),hubId:hp.id,scan,ms:Date.now()-t0});
+      }
+    }catch(err){ return s.status(500).json({error:String(err.message||err)}) }
   }
   const _researchMark="ta-research-v1";
   if("youtube_search"===o||"youtube_subtitle"===o||"github_read"===o||"save_json"===o){

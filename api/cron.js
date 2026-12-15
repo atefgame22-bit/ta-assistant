@@ -104,7 +104,47 @@ export default async function handler(req, res) {
       if (!posted && attempt === 0) await new Promise(r => setTimeout(r, 1500));
     }
 
-    return res.json({ ok: posted, posted, id: postId, status: postStatus, model: usedModel, date: today, msgs: msgs.length, openTasks: openTasks.length, manual: !!manual });
+    // 7) ta-grant-v1: deadline alerts (24h/2h) + daily competitor digest — best-effort, never blocks the summary
+    let alertsPosted = 0, digestOk = false;
+    try {
+      const { getStorageText, hubRecent, dueAlerts, alertMarker } = await import("./_grant.js");
+      const slateTxt = await getStorageText("ta_slate.json", 100000).catch(() => null);
+      let items = []; try { items = JSON.parse(slateTxt || "{}").items || []; } catch {}
+      const due = dueAlerts(items, Date.now());
+      if (due.length) {
+        const recent = await hubRecent(120).catch(() => []);
+        for (const it of due) {
+          const mk = alertMarker(it.id, it.window);
+          if (recent.some(m => String(m.body || "").includes(mk))) continue;
+          const p = await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: mk + " الموعد قرب (" + (it.window === "24h" ? "باقي أقل من 24 ساعة" : "باقي أقل من ساعتين") + "): " + it.title + (it.owner ? " — المسؤول: " + it.owner : "") + " — الموعد: " + it.deadline }) }, 8000);
+          if (p.ok) alertsPosted++;
+        }
+      }
+    } catch {}
+    try {
+      const dig = await tfetch(`${SB}/storage/v1/object/public/room-files/chat/ta_digest_${today}.json`, {}, 6000).then(r => r.ok).catch(() => false);
+      if (!dig) {
+        const { pubUrl } = await import("./_grant.js");
+        const queries = ["قصص عربية قصيرة شورتس", "حكايات مصرية قصيرة", "قصص رعب قصيرة شورتس", "قصص واقعية مؤثرة قصيرة"];
+        const scan = [];
+        for (const q of queries) {
+          try {
+            const r = await tfetch("https://www.youtube.com/youtubei/v1/search?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8", { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" }, body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20250101.00.00", hl: "ar", gl: "EG" } }, query: q }) }, 9000);
+            const j = await r.json().catch(() => ({})); const items = []; const seen = new Set();
+            const walk = x => { if (!x || typeof x !== "object" || items.length >= 5) return; const v = x.videoRenderer; if (v && v.videoId && !seen.has(v.videoId)) { seen.add(v.videoId); const run = o2 => ((o2 && o2.runs) || []).map(y => y.text).join(""); items.push({ id: v.videoId, title: run(v.title).slice(0, 140), channel: run(v.ownerText || v.longBylineText).slice(0, 60), views: run(v.viewCountText).slice(0, 30), url: "https://www.youtube.com/watch?v=" + v.videoId }); } for (const k in x) walk(x[k]); };
+            walk(j); scan.push({ query: q, results: items });
+          } catch { scan.push({ query: q, results: [] }); }
+        }
+        const up = await tfetch(`${SB}/storage/v1/object/room-files/chat/ta_digest_${today}.json`, { method: "POST", headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", "x-upsert": "true" }, body: JSON.stringify({ day: today, generated: new Date().toISOString(), scan }, null, 2) }, 15000);
+        digestOk = up.ok;
+        if (digestOk) {
+          const top = scan.flatMap(x => x.results).slice(0, 3).map(x => "• " + x.title + " (" + x.views + ")").join("\n");
+          await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🔭 مسح المنافسين اليومي (" + today + ") اتحفظ في تخزين الغرفة: ta_digest_" + today + ".json\nأقوى العناوين دلوقتي:\n" + top }) }, 8000).catch(() => {});
+        }
+      } else digestOk = true;
+    } catch {}
+
+    return res.json({ ok: posted, posted, id: postId, status: postStatus, model: usedModel, date: today, msgs: msgs.length, openTasks: openTasks.length, manual: !!manual, alertsPosted, digestOk });
   } catch (e) {
     return res.status(500).json({ error: String(e.message || e) });
   }
