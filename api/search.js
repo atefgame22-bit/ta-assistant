@@ -933,6 +933,7 @@ if ("notifications" === o) {
       { name: "Open-Meteo (طقس)", endpoint: "api.open-meteo.com", configured: true, note: "مجاني من غير مفتاح" },
       { name: "Agnes (حركة)", endpoint: "apihub.agnes-ai.com", configured: !!E.AGNES_API_KEY },
       { name: "Xingchi (ريلاي)", endpoint: "api.xingchiapi.com", configured: !!E.XINGCHI_API_KEY, note: "خارج الإنتاج" },
+      { name: "RSCode (محرر كود الفريق)", endpoint: "github.com/rokartur/rscode", configured: true, note: "VS Code بـ Rust — تحميل رسمي من GitHub Releases أو rscode.app بس؛ rscode.dev وrscode.org مزيفين" },
     ];
     const tests = {};
     try { const r = await tfetch("https://api.openverse.org/v1/images/?q=test&per_page=1", { headers: { "User-Agent": "T_a/1.0" } }, 6000); tests.openverse = r.ok; } catch { tests.openverse = false; }
