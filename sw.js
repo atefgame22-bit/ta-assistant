@@ -1,5 +1,5 @@
-const V = "ta-20261215-1827";
-const STATIC = ["/icon-192.png","/icon-512.png","/manifest.json","/ta-pro.js","/ta-pro9.js","/ta-pro10.js","/ta-pro11.js","/public.html"];
+const V = "ta-20261215-1927";
+const STATIC = ["/icon-192.png","/icon-512.png","/manifest.json","/ta-pro.js","/ta-pro9.js","/ta-pro10.js","/ta-pro11.js","/ta-pro12.js","/public.html"];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(STATIC)).catch(()=>{}).then(()=>self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k=>k!==V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {
