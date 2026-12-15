@@ -19,6 +19,23 @@ function summarizeText(t,maxSent=3){
   const top=scored.sort((a,b)=>b.sc-a.sc).slice(0,maxSent).sort((a,b)=>a.i-b.i);
   return top.map(o=>o.x).join(" ").slice(0,900);
 }
+function extractKeyPoints(t,max=5){
+  const sents=String(t||"").replace(/\s+/g," ").split(/(?<=[.!?؟])\s+/).map(x=>x.trim()).filter(x=>x.length>=30&&x.length<=320);
+  const seen=new Set(),out=[];
+  for(const x of sents){
+    if(!/[\d٠-٩]/.test(x)) continue;
+    const k=x.slice(0,60).toLowerCase(); if(seen.has(k)) continue; seen.add(k);
+    out.push(x); if(out.length>=max) break;
+  }
+  return out;
+}
+function suggestedQueries(q,lang){
+  const base=String(q||"").trim(); if(!base) return [];
+  const out=[base];
+  if(lang==="ar"){out.push(base+" شرح مبسط");out.push(base+" مصدر رسمي");}
+  else{out.push(base+" explained");out.push(base+" official source");}
+  return out.slice(0,3);
+}
 function diversify(list,cap=3,limit=8){
   const counts={},picked=[],skipped=[];
   for(const r of list){const d=r.domain||domainOf(r.url)||"_";if((counts[d]||0)<cap){counts[d]=(counts[d]||0)+1;picked.push(r)}else skipped.push(r);if(picked.length>=limit)break}
@@ -70,7 +87,10 @@ export default async function e(req,s){
         if(links.length>=10)break;
       }
       const wordCount=full?full.split(/\s+/).length:0;
-      const summary=summarizeText(full);const _payload={ok:res.ok,status:res.status,title,description:desc.slice(0,400),headings,excerpt,summary,text,words:wordCount,truncated:full.length>8000,finalUrl:res.url||u.toString(),published,links,readingMinutes:Math.max(1,Math.round(wordCount/180)),lang:langOf(full.slice(0,2000)),cached:false,ms:Date.now()-_t0};
+      const ogImage=dec((raw.match(/<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']*)["']/i)||raw.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']og:image["']/i)||[])[1]||"").trim().slice(0,500);
+      const canonical=dec((raw.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i)||[])[1]||"").trim().slice(0,500);
+      const keyPoints=extractKeyPoints(full);
+      const summary=summarizeText(full);const _payload={ok:res.ok,status:res.status,title,description:desc.slice(0,400),headings,excerpt,summary,keyPoints,ogImage,canonical,text,words:wordCount,truncated:full.length>8000,finalUrl:res.url||u.toString(),published,links,readingMinutes:Math.max(1,Math.round(wordCount/180)),lang:langOf(full.slice(0,2000)),cached:false,ms:Date.now()-_t0};
       if(res.ok) cacheSet(_ck,_payload);
       return s.json(_payload);
     }catch(err){
@@ -127,7 +147,7 @@ export default async function e(req,s){
     const sliced=diversify(out,3,8);
     const sources={}; sliced.forEach(r=>{sources[r.source]=(sources[r.source]||0)+1});
     const domains={}; sliced.forEach(r=>{if(r.domain)domains[r.domain]=(domains[r.domain]||0)+1});
-    const payload={ok:true,results:sliced,count:out.length,sources,domains,uniqueDomains:Object.keys(domains).length,wikiLang,cached:false,ms:Date.now()-t0};
+    const payload={ok:true,results:sliced,count:out.length,sources,domains,uniqueDomains:Object.keys(domains).length,wikiLang,suggestedQueries:suggestedQueries(q,lang),cached:false,ms:Date.now()-t0};
     cacheSet(cacheKey,payload);
     return s.json(payload);
   }catch(err){return s.status(500).json({error:String(err.message||err)})}
