@@ -208,3 +208,49 @@ export async function osvScanAndStore(fetchFn) {
   await memWriteJson(VULN_STATE_FILE, { at: new Date().toISOString(), total: scan.total, severity: scan.severity, ids: scan.ids, vulns: scan.vulns }, "T_a OSV scan state");
   return { ...scan, fresh, prevAt: prev.at || null };
 }
+
+// ---------- one-tap setup (Teva 2026-12-16 00:47 Cairo: handle setup end-to-end) ----------
+export const SETUP_MARK = "ta-setup-v1";
+export const VAPID_FILE = "vapid.json";
+
+// Stores one env var on the Vercel project (same pattern as YT_REFRESH_TOKEN).
+// Returns true only when Vercel confirms. Never logs the value.
+export async function setVercelEnv(key, value, fetchFn, env) {
+  const E = env || process.env;
+  const f = fetchFn || fetch;
+  if (!E.VERCEL_TOKEN || !E.VERCEL_PROJECT_ID) return false;
+  try {
+    const pid = E.VERCEL_PROJECT_ID, team = E.VERCEL_TEAM_ID ? "?teamId=" + E.VERCEL_TEAM_ID : "";
+    const list = await (await f("https://api.vercel.com/v9/projects/" + pid + "/env" + team, { headers: { Authorization: "Bearer " + E.VERCEL_TOKEN } })).json().catch(() => ({}));
+    const ex = (list.envs || []).find(x => x.key === key);
+    if (ex) return (await f("https://api.vercel.com/v9/projects/" + pid + "/env/" + ex.id + team, { method: "PATCH", headers: { Authorization: "Bearer " + E.VERCEL_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ value, target: ["production"], type: "encrypted" }) })).ok;
+    return (await f("https://api.vercel.com/v10/projects/" + pid + "/env" + team, { method: "POST", headers: { Authorization: "Bearer " + E.VERCEL_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ key, value, target: ["production"], type: "encrypted" }) })).ok;
+  } catch { return false; }
+}
+
+// VAPID keypair persisted server-side (AES-GCM) so push works immediately;
+// envs are also set for future deploys. Private key never leaves the server.
+export function vapidDocEncode(keys) {
+  return { enc: encSecret(JSON.stringify({ pub: keys.publicKey, priv: keys.privateKey })), at: new Date().toISOString() };
+}
+export function vapidDocDecode(doc) {
+  try {
+    if (!doc || !doc.enc) return null;
+    const j = JSON.parse(decSecret(doc.enc) || "{}");
+    return j.pub && j.priv ? { pub: j.pub, priv: j.priv } : null;
+  } catch { return null; }
+}
+export async function vapidKeys() {
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) return { pub: process.env.VAPID_PUBLIC_KEY, priv: process.env.VAPID_PRIVATE_KEY, source: "env" };
+  const stored = vapidDocDecode(await memReadJson(VAPID_FILE, {}));
+  return stored ? { ...stored, source: "stored" } : null;
+}
+
+// One setup sub-step result. needsTap marks the steps only Teva can finish.
+export function setupStep(id, ok, note, needsTap) {
+  return { id, ok: !!ok, note: String(note || ""), needsTap: !!needsTap };
+}
+export function setupSummary(steps) {
+  const list = Array.isArray(steps) ? steps : [];
+  return { total: list.length, done: list.filter(s => s.ok).length, taps: list.filter(s => s.needsTap).map(s => s.id) };
+}

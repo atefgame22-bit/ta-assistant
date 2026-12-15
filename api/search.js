@@ -7,7 +7,7 @@ import { TRANSLATE_FALLBACK_MARK, CONTENT_MGR_MARK, AUTOMATION_MARK, SCRIPTS_MAR
 import { SENTIMENT_MARK, ERRORLOG_MARK, SEO_MARK, GA4_MARK, STORIES_MARK, ERRORS_FILE, splitComments, sentimentPrompt, parseSentiment, extractComments, findContinuation, appendErrors, seoPrompt, parseSeo, validGa4Id, ga4Snippet, normalizeStory, searchStories, retentionSummary, retentionPrompt, normalizeAbTest, signShare, verifyShare, thumbSeoPrompt, parseThumbSeo, trackAggregate, analyticsSummary, normalizeSubscriber, vapidGenerate, vapidJwt, encryptPushPayload, sendMailSmtp} from "./_extras2.js";
 const dec = s => String(s||"").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&#(\d+);/g,(m,n)=>{try{return String.fromCodePoint(+n)}catch{return m}}).replace(/&#x([0-9a-f]+);/gi,(m,n)=>{try{return String.fromCodePoint(parseInt(n,16))}catch{return m}});
 const strip = s => dec(String(s||"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<noscript[\s\S]*?<\/noscript>/gi," ").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
-import { CICD_MARK, SLACK_MARK, PIPEWRITE_MARK, VULNSCHED_MARK, TGDISCOVER_MARK, GH_OWNER, GH_REPO, SLACK_FILE, VULN_STATE_FILE, mapRuns, tailLines, scrubLog, validSlackWebhook, encSecret, decSecret, slackSend, secLog, validStage, applyStage, applyHold, applyRelease, osvScanAndStore, findStartChat, maskChatId } from "./_perms.js";
+import { CICD_MARK, SLACK_MARK, PIPEWRITE_MARK, VULNSCHED_MARK, TGDISCOVER_MARK, GH_OWNER, GH_REPO, SLACK_FILE, VULN_STATE_FILE, mapRuns, tailLines, scrubLog, validSlackWebhook, encSecret, decSecret, slackSend, secLog, validStage, applyStage, applyHold, applyRelease, osvScanAndStore, findStartChat, maskChatId, SETUP_MARK, VAPID_FILE, setVercelEnv, vapidDocEncode, vapidKeys, setupStep, setupSummary } from "./_perms.js";
 const tfetch = (u,o={},ms=6000)=>fetch(u,{...o,signal:AbortSignal.timeout(ms)});
 const _cache=new Map();
 function cacheGet(k){const v=_cache.get(k);if(!v)return null;if(Date.now()-v.t>300000){_cache.delete(k);return null}return v.d}
@@ -477,7 +477,7 @@ export default async function e(req,s){
       else { const st = normalizeStory(_b.story); if (!st) return s.status(400).json({ error: "العنوان مطلوب" }); const i = stories.findIndex(x => x.id === st.id); const wasPublished = i >= 0 && stories[i].status === "published"; const prevStatus = i >= 0 ? stories[i].status : null; if (i >= 0) stories[i] = st; else stories.unshift(st); if (prevStatus && prevStatus !== st.status && st.status !== "published") { await hubPost("🔄 مرحلة جديدة: «" + st.title + "» — " + prevStatus + " ← " + st.status).catch(() => {}); await slackSend("🔄 «" + st.title + "» وصلت مرحلة: " + st.status).catch(() => {}); try { if (process.env.TELEGRAM_BOT_TOKEN) { const cfg = await memReadJson("telegram.json", {}); const _tgChat = cfg.channelId || cfg.chatId; if (_tgChat) await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: _tgChat, text: "🔄 «" + st.title + "» وصلت مرحلة: " + st.status }) }, 8000); } } catch (e) {} }
         if (st.status === "published" && !wasPublished) {
           const linkTxt = [st.links.youtube, st.links.tiktok, st.links.facebook].filter(Boolean).join("\n");
-          await hubPost("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")); await slackSend("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")).catch(() => {}); try { const _esc = v => String(v || "").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])); const _items = stories.filter(x => x.status === "published").map(x => "<item><title>" + _esc(x.title) + "</title><link>" + _esc(x.links && x.links.youtube || "") + "</link><guid>" + _esc(x.id) + "</guid><pubDate>" + new Date(x.updatedAt || Date.now()).toUTCString() + "</pubDate></item>").join(""); await _putUpsert("feed.xml", '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>بطاطس | حكايات</title><link>https://zx-assistant-thigo3.vercel.app</link><description>قصص بطاطس المنشورة</description>' + _items + "</channel></rss>", "application/rss+xml"); } catch (e) {} try { if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) { const _ps = await memReadJson("push_subs.json", { subs: [] }); const _payload = JSON.stringify({ title: "قصة جديدة من بطاطس", body: st.title, url: st.links.youtube || "" }); for (const _sub of (_ps.subs || []).slice(0, 100)) { try { const _jwt = vapidJwt(_sub.endpoint, "mailto:" + (process.env.GMAIL_USER || "ta@batatas.local"), process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY); const _enc = encryptPushPayload(_payload, _sub.keys.p256dh, _sub.keys.auth); await fetch(_sub.endpoint, { method: "POST", headers: { Authorization: "vapid t=" + _jwt + ", k=" + process.env.VAPID_PUBLIC_KEY, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400" }, body: _enc }); } catch (e) {} } } } catch (e) {}
+          await hubPost("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")); await slackSend("🎉 اتنشرت قصة جديدة: «" + st.title + "»" + (linkTxt ? "\n" + linkTxt : "")).catch(() => {}); try { const _esc = v => String(v || "").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])); const _items = stories.filter(x => x.status === "published").map(x => "<item><title>" + _esc(x.title) + "</title><link>" + _esc(x.links && x.links.youtube || "") + "</link><guid>" + _esc(x.id) + "</guid><pubDate>" + new Date(x.updatedAt || Date.now()).toUTCString() + "</pubDate></item>").join(""); await _putUpsert("feed.xml", '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>بطاطس | حكايات</title><link>https://zx-assistant-thigo3.vercel.app</link><description>قصص بطاطس المنشورة</description>' + _items + "</channel></rss>", "application/rss+xml"); } catch (e) {} try { const _vk = await vapidKeys(); if (_vk) { const _ps = await memReadJson("push_subs.json", { subs: [] }); const _payload = JSON.stringify({ title: "قصة جديدة من بطاطس", body: st.title, url: st.links.youtube || "" }); for (const _sub of (_ps.subs || []).slice(0, 100)) { try { const _jwt = vapidJwt(_sub.endpoint, "mailto:" + (process.env.GMAIL_USER || "ta@batatas.local"), _vk.pub, _vk.priv); const _enc = encryptPushPayload(_payload, _sub.keys.p256dh, _sub.keys.auth); await fetch(_sub.endpoint, { method: "POST", headers: { Authorization: "vapid t=" + _jwt + ", k=" + _vk.pub, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400" }, body: _enc }); } catch (e) {} } } } catch (e) {}
           try {
             if (process.env.TELEGRAM_BOT_TOKEN) {
               const cfg = await memReadJson("telegram.json", {});
@@ -562,6 +562,71 @@ if ("newsletter_send" === o) { if (String(req.body.tevaTap || "") !== "ابعت"
 if ("drip_get" === o) { const doc = await memReadJson("drip.json", { messages: [{ delayDays: 0, subject: "أهلًا بيك في بطاطس", body: "أهلًا بيك! دي أول رسالة ترحيب." }, { delayDays: 2, subject: "أحلى قصصنا", body: "دي أشهر قصص القناة." }, { delayDays: 5, subject: "شاركنا رأيك", body: "قولنا تحب تسمع إيه." }] }); return s.json({ ok: true, mark: "ta-drip-v1", messages: doc.messages }); }
 if ("drip_put" === o) { const msgs = (req.body.messages || []).slice(0, 3).map(m => ({ delayDays: Math.max(0, Math.min(30, +m.delayDays || 0)), subject: String(m.subject || "").slice(0, 150), body: String(m.body || "").slice(0, 5000) })); await memWriteJson("drip.json", { messages: msgs }); return s.json({ ok: true, mark: "ta-drip-v1", messages: msgs }); }
 if ("vapid_gen" === o) { if (!_isOwner) return s.status(403).json({ error: "لصاحب التطبيق بس" }); const keys = vapidGenerate(); return s.json({ ok: true, mark: "ta-push-v1", publicKey: keys.publicKey, privateKey: keys.privateKey, note: "حطهم في إعدادات السيرفر VAPID_PUBLIC_KEY وVAPID_PRIVATE_KEY مرة واحدة — المفتاح الخاص ما يظهرش تاني" }); }
+if ("vapid_public" === o) { const _k = await vapidKeys(); return s.json({ ok: !!_k, mark: SETUP_MARK, publicKey: _k ? _k.pub : "", note: _k ? "" : "مفاتيح الإشعارات لسه مش جاهزة — دوس «إكمال الإعداد»" }); }
+if ("setup_status" === o) {
+  const _k = await vapidKeys();
+  const _tg = await memReadJson("telegram.json", {});
+  const _ga = await memReadJson("ga4.json", {});
+  return s.json({ ok: true, mark: SETUP_MARK, vapid: { configured: !!_k, source: _k ? _k.source : "" }, telegram: { tokenSet: !!process.env.TELEGRAM_BOT_TOKEN, chatKnown: !!(_tg.chatId || process.env.TELEGRAM_CHAT_ID) }, ga4: { ga4Id: _ga.ga4Id || "", gtmId: _ga.gtmId || "", saved: !!(_ga.ga4Id || _ga.gtmId) }, google: { linked: !!process.env.YT_REFRESH_TOKEN, clientReady: !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET) } });
+}
+if ("setup_run" === o) {
+  if (!_isOwner) return s.status(403).json({ error: "إكمال الإعداد لصاحب التطبيق بس" });
+  const steps = [];
+  // 1) VAPID: generate + store server-side + set envs. Private key never returned.
+  try {
+    const existing = await vapidKeys();
+    if (existing) steps.push(setupStep("vapid", true, "مفاتيح الإشعارات جاهزة من قبل (" + (existing.source === "env" ? "متغيرات السيرفر" : "محفوظة على السيرفر") + ")"));
+    else {
+      const keys = vapidGenerate();
+      const stored = await memWriteJson(VAPID_FILE, vapidDocEncode(keys), "T_a vapid keys (encrypted)");
+      const envPub = await setVercelEnv("VAPID_PUBLIC_KEY", keys.publicKey);
+      const envPriv = await setVercelEnv("VAPID_PRIVATE_KEY", keys.privateKey);
+      steps.push(setupStep("vapid", stored, stored ? "اتولدت مفاتيح الإشعارات واتحفظت مشفرة على السيرفر" + (envPub && envPriv ? " + اتضبطت في متغيرات Vercel" : " (متغيرات Vercel ما اتأكدتش — الشغل شغال من الحفظ السيرفري)") : "حفظ المفاتيح على السيرفر فشل — جرّب تاني"));
+    }
+  } catch (e) { steps.push(setupStep("vapid", false, "توليد مفاتيح الإشعارات فشل — جرّب تاني")); }
+  // 2) Telegram: discover chat + test send.
+  try {
+    if (!process.env.TELEGRAM_BOT_TOKEN) steps.push(setupStep("telegram", false, "توكن البوت مش مضبوط على السيرفر لسه", true));
+    else {
+      const upd = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/getUpdates?limit=50", {}, 12000).then(r => r.json()).catch(() => ({}));
+      if (!upd.ok) steps.push(setupStep("telegram", false, "تيليجرام رفض الطلب — اتأكد إن التوكن صح"));
+      else {
+        const found = findStartChat(upd.result || []);
+        if (!found) steps.push(setupStep("telegram", false, "مفيش رسايل للبوت لسه — افتح البوت وابعت /start وبعدين دوس إكمال الإعداد تاني", true));
+        else {
+          const cfg = await memReadJson("telegram.json", {});
+          cfg.chatId = found.chatId; cfg.discoveredFrom = found.from; cfg.discoveredAt = new Date().toISOString();
+          await memWriteJson("telegram.json", cfg, "T_a telegram chat discovered (setup)");
+          await setVercelEnv("TELEGRAM_CHAT_ID", found.chatId);
+          const tr = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: found.chatId, text: "✅ إكمال إعداد T_a — بوت بطاطس وصل بنجاح. إشعارات النشر والمراحل هتوصلك هنا." }) }, 10000).then(x => x.json()).catch(() => ({}));
+          await secLog("setup_telegram", tr.ok ? "اكتشاف+اختبار نجح (" + maskChatId(found.chatId) + ")" : "الاختبار فشل");
+          steps.push(setupStep("telegram", !!tr.ok, tr.ok ? "اتكتشفت المحادثة ورسالة الاختبار وصلت" : "اتكتشفت المحادثة بس رسالة الاختبار فشلت — اتأكد إنك بدأت المحادثة بـ/start"));
+        }
+      }
+    }
+  } catch (e) { steps.push(setupStep("telegram", false, "خطوة تيليجرام فشلت — جرّب تاني")); }
+  // 3) GA4/GTM: save typed IDs (fall back to saved), confirm by re-reading.
+  try {
+    const prev = await memReadJson("ga4.json", {});
+    const ga4Id = String(_b.ga4Id || prev.ga4Id || "").trim().toUpperCase();
+    const gtmId = String(_b.gtmId || prev.gtmId || "").trim().toUpperCase();
+    if (ga4Id && !validGa4Id(ga4Id)) steps.push(setupStep("ga4", false, "رقم GA4 شكله G-XXXXXXXXXX — صححه ودوس تاني", true));
+    else if (gtmId && !/^GTM-[A-Z0-9]{5,12}$/.test(gtmId)) steps.push(setupStep("ga4", false, "رقم GTM شكله GTM-XXXXXXX — صححه ودوس تاني", true));
+    else if (!ga4Id && !gtmId) steps.push(setupStep("ga4", false, "لسه مفيش رقم GA4 — الصقه في الخانة ودوس إكمال الإعداد", true));
+    else {
+      const okW = await memWriteJson("ga4.json", { ...prev, ga4Id, gtmId }, "T_a analytics settings (setup)");
+      const back = await memReadJson("ga4.json", {});
+      const confirmed = okW && back.ga4Id === ga4Id && back.gtmId === gtmId;
+      steps.push(setupStep("ga4", confirmed, confirmed ? "اتحفظت أرقام التحليلات واتأكدت القراءة: " + [ga4Id, gtmId].filter(Boolean).join(" · ") : "الحفظ ما اتأكدش — جرّب تاني"));
+    }
+  } catch (e) { steps.push(setupStep("ga4", false, "حفظ أرقام التحليلات فشل — جرّب تاني")); }
+  // 4) Google link: status only — consent is Teva's tap on Google's page.
+  const gLinked = !!process.env.YT_REFRESH_TOKEN;
+  const gReady = !!(process.env.YT_CLIENT_ID && process.env.YT_CLIENT_SECRET);
+  steps.push(setupStep("google", gLinked, gLinked ? "حساب جوجل مربوط" : gReady ? "محتاج موافقتك على صفحة جوجل — دوس «اربط جوجل» تحت" : "الربط محتاج YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel الأول", !gLinked));
+  await secLog("setup_run", steps.map(x => x.id + ":" + (x.ok ? "ok" : "fail")).join(" "));
+  return s.json({ ok: true, mark: SETUP_MARK, steps, summary: setupSummary(steps), google: { linked: gLinked, clientReady: gReady } });
+}
 if ("banners_get" === o) { const doc = await memReadJson("banners.json", { banners: [] }); return s.json({ ok: true, mark: "ta-banners-v1", banners: doc.banners }); }
 if ("banners_put" === o) { const doc = await memReadJson("banners.json", { banners: [] }); if (req.body.deleteId) doc.banners = doc.banners.filter(x => x.id !== req.body.deleteId); else { const b = req.body.banner || {}; const nt = { id: String(b.id || ("bn" + Date.now().toString(36))), text: String(b.text || "").slice(0, 200), link: String(b.link || "").slice(0, 500), kind: ["story", "quiz", "live", "info"].includes(b.kind) ? b.kind : "info", start: String(b.start || "").slice(0, 30), end: String(b.end || "").slice(0, 30), enabled: b.enabled !== false }; const i = doc.banners.findIndex(x => x.id === nt.id); if (i >= 0) doc.banners[i] = nt; else doc.banners.unshift(nt); } await memWriteJson("banners.json", doc); return s.json({ ok: true, mark: "ta-banners-v1", banners: doc.banners }); }
 if ("adsense_txt" === o) { const cfg = await memReadJson("ga4.json", {}); const pid = String(cfg.adsenseId || "").replace(/[^0-9]/g, ""); if (!pid) return s.json({ ok: false, error: "حط رقم ناشر AdSense في الإعدادات الأول" }); const txt = "google.com, pub-" + pid + ", DIRECT, f08c47fec0942fa0"; const okW = await _putUpsert("ads.txt", txt, "text/plain"); return s.json({ ok: okW, mark: "ta-adsense-v1", url: pubUrl("ads.txt"), txt, note: "حط الملف في جذر موقعك العام" }); }
