@@ -1,3 +1,11 @@
+
+let _ytKeyCache=null,_ytKeyAt=0;
+async function ytKey(){
+  if(process.env.YT_INNERTUBE_KEY) return process.env.YT_INNERTUBE_KEY;
+  if(_ytKeyCache && Date.now()-_ytKeyAt<3600000) return _ytKeyCache;
+  try{ const r=await tfetch("https://www.youtube.com/",{headers:{"User-Agent":"Mozilla/5.0"}},8000); const t=await r.text(); const m=t.match(/"INNERTUBE_API_KEY":"([^"]+)"/); if(m){_ytKeyCache=m[1];_ytKeyAt=Date.now(); return _ytKeyCache;} }catch(e){}
+  return "";
+}
 import crypto from "crypto";
 import { loadTasks } from "./tasks.js";
 
@@ -129,7 +137,7 @@ export default async function handler(req, res) {
         const scan = [];
         for (const q of queries) {
           try {
-            const r = await tfetch("https://www.youtube.com/youtubei/v1/search?key="+encodeURIComponent(process.env.YT_INNERTUBE_KEY||""), { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" }, body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20250101.00.00", hl: "ar", gl: "EG" } }, query: q }) }, 9000);
+            const r = await tfetch("https://www.youtube.com/youtubei/v1/search?key="+encodeURIComponent(await ytKey()), { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" }, body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20250101.00.00", hl: "ar", gl: "EG" } }, query: q }) }, 9000);
             const j = await r.json().catch(() => ({})); const items = []; const seen = new Set();
             const walk = x => { if (!x || typeof x !== "object" || items.length >= 5) return; const v = x.videoRenderer; if (v && v.videoId && !seen.has(v.videoId)) { seen.add(v.videoId); const run = o2 => ((o2 && o2.runs) || []).map(y => y.text).join(""); items.push({ id: v.videoId, title: run(v.title).slice(0, 140), channel: run(v.ownerText || v.longBylineText).slice(0, 60), views: run(v.viewCountText).slice(0, 30), url: "https://www.youtube.com/watch?v=" + v.videoId }); } for (const k in x) walk(x[k]); };
             walk(j); scan.push({ query: q, results: items });
