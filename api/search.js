@@ -98,9 +98,16 @@ export default async function e(req,s){
   const c=[...["owner","amelia","thiago"].map(x=>t.createHmac("sha256",process.env.APP_SECRET||"zx").update("zx-role:"+x).digest("hex")),...i.map(x=>t.createHmac("sha256",process.env.APP_SECRET||"zx").update("zx-session:"+x).digest("hex"))].includes(r)?r:"__none__";
   globalThis.__taLocks = globalThis.__taLocks || new Map();
   const _ipH = t.createHash("sha256").update(String(req.headers["x-forwarded-for"] || "").split(",")[0].trim()).digest("hex").slice(0, 12);
-  const _lockUntil = globalThis.__taLocks.get(_ipH) || 0;
-  if (_lockUntil > Date.now()) return s.status(429).json({ error: "محاولات كتير فاشلة — استنى شوية وحاول تاني" });
-  if(!r||r!==c) { try { const _log = await memReadJson("login_log.json", []); _log.unshift({ at: new Date().toISOString(), ok: false, ip: _ipH }); const _recent = _log.filter(x => x.ip === _ipH && !x.ok && Date.now() - Date.parse(x.at) < 15 * 60000); if (_recent.length >= 5) { globalThis.__taLocks.set(_ipH, Date.now() + 15 * 60000); await hubPost("🔐 تنبيه أمان: 5 محاولات دخول فاشلة في T_a — اتقفلت المحاولات 15 دقيقة").catch(() => {}); } await memWriteJson("login_log.json", _log.slice(0, 200)); } catch (e) {} return s.status(401).json({error:"غير مصرّح"}); }
+  // ta-authfix-v1: a valid token always passes (and clears any lock); the lockout
+  // counts only non-empty invalid tokens, never missing-token API calls.
+  const _validTok = !!r && r === c;
+  if (_validTok) globalThis.__taLocks.delete(_ipH);
+  else {
+    const _lockUntil = globalThis.__taLocks.get(_ipH) || 0;
+    if (_lockUntil > Date.now()) return s.status(429).json({ error: "محاولات كتير فاشلة — استنى شوية وحاول تاني" });
+    if (r) { try { const _log = await memReadJson("login_log.json", []); _log.unshift({ at: new Date().toISOString(), ok: false, ip: _ipH }); const _recent = _log.filter(x => x.ip === _ipH && !x.ok && Date.now() - Date.parse(x.at) < 15 * 60000); if (_recent.length >= 5) { globalThis.__taLocks.set(_ipH, Date.now() + 15 * 60000); await hubPost("🔐 تنبيه أمان: 5 محاولات دخول فاشلة في T_a — اتقفلت المحاولات 15 دقيقة").catch(() => {}); } await memWriteJson("login_log.json", _log.slice(0, 200)); } catch (e) {} }
+    return s.status(401).json({error:"غير مصرّح"});
+  }
   // ---- ta-vault-v1 / ta-webtask-v1 / ta-skills-v1 (Teva order 2026-12-15 23:26 Cairo) ----
   const _ownerTok = t.createHmac("sha256", process.env.APP_SECRET || "zx").update("zx-role:owner").digest("hex");
   const _isOwner = r === _ownerTok;

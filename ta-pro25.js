@@ -3,8 +3,17 @@
 // notifications, pipeline writes log, scheduled OSV scan state.
 (function () {
   'use strict';
-  function tok() { try { return localStorage.getItem('ta_token') || sessionStorage.getItem('ta_token') || ''; } catch (e) { return ''; } }
-  async function api(body) { var r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: tok() }, body)) }); return r.json(); }
+  function tok() { try { return localStorage.getItem('zx_token') || localStorage.getItem('ta_token') || sessionStorage.getItem('ta_token') || ''; } catch (e) { return ''; } }
+  async function api(body, _retried) {
+    var r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: tok() }, body)) });
+    var j = await r.json().catch(function () { return {}; });
+    if (r.status === 401 && !_retried && window.__taRelogin) {
+      var ok = await window.__taRelogin();
+      if (ok) return api(body, true);
+      j.error = 'سجّل دخولك تاني عشان تكمل — اللي كتبته محفوظ في مكانه';
+    }
+    return j;
+  }
   function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
   function makePanel(id, title) {
     var wrap = el('div', 'ta22panel'); wrap.id = id;

@@ -4,8 +4,54 @@
 // telegram, localize, pipeline (Teva lists 2026-12-15 23:46-23:54 Cairo).
 (function () {
   'use strict';
-  function tok() { try { return localStorage.getItem('ta_token') || sessionStorage.getItem('ta_token') || ''; } catch (e) { return ''; } }
-  async function api(path, body) { var r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: tok() }, body)) }); return r.json(); }
+  function tok() { try { return localStorage.getItem('zx_token') || localStorage.getItem('ta_token') || sessionStorage.getItem('ta_token') || ''; } catch (e) { return ''; } }
+  // ta-authfix-v1: 401 -> in-place re-login (panel inputs untouched), then retry once
+  var _reloginP = null;
+  function relogin() {
+    if (_reloginP) return _reloginP;
+    _reloginP = new Promise(function (resolve) {
+      var wrap = el('div', 'ta22panel open'); wrap.style.zIndex = '9999';
+      var card = el('div', 'ta22card');
+      card.appendChild(el('h3', null, '🔐 سجّل دخولك تاني'));
+      card.appendChild(el('p', null, 'جلستك انتهت — سجّل دخولك هنا وهنكمل من مكانك، واللي كتبته محفوظ.'));
+      var ph = el('input'); ph.placeholder = 'رقم الموبايل'; ph.dir = 'ltr'; ph.inputMode = 'tel';
+      try { ph.value = localStorage.getItem('zx_phone') || ''; } catch (e) {}
+      var pn = el('input'); pn.placeholder = 'الرقم السري'; pn.type = 'password'; pn.dir = 'ltr'; pn.inputMode = 'numeric';
+      var msg = el('p', 'ta22bad', '');
+      var row = el('div', 'ta22row');
+      var go = el('button', 'ta22btn primary', 'دخول');
+      var cancel = el('button', 'ta22btn', 'إلغاء');
+      function done(v) { wrap.remove(); _reloginP = null; resolve(v); }
+      cancel.onclick = function () { done(false); };
+      go.onclick = async function () {
+        go.disabled = true; msg.textContent = 'بنحاول…';
+        try {
+          var r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: ph.value.trim(), pin: pn.value.trim() }) });
+          var j = await r.json().catch(function () { return {}; });
+          if (j && j.ok && j.token) {
+            try { localStorage.setItem('zx_token', j.token); localStorage.setItem('ta_token', j.token); localStorage.setItem('zx_phone', ph.value.trim()); } catch (e) {}
+            done(true);
+          } else { msg.textContent = (j && j.error) || 'الدخول فشل — راجع الرقم والرمز'; go.disabled = false; }
+        } catch (e) { msg.textContent = 'مشكلة اتصال — جرّب تاني'; go.disabled = false; }
+      };
+      row.appendChild(go); row.appendChild(cancel);
+      card.appendChild(ph); card.appendChild(pn); card.appendChild(msg); card.appendChild(row);
+      wrap.appendChild(card); document.body.appendChild(wrap);
+      setTimeout(function () { (ph.value ? pn : ph).focus(); }, 50);
+    });
+    return _reloginP;
+  }
+  window.__taRelogin = relogin;
+  async function api(path, body, _retried) {
+    var r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: tok() }, body)) });
+    var j = await r.json().catch(function () { return {}; });
+    if (r.status === 401 && !_retried) {
+      var ok = await relogin();
+      if (ok) return api(path, body, true);
+      j.error = 'سجّل دخولك تاني عشان تكمل — اللي كتبته محفوظ في مكانه';
+    }
+    return j;
+  }
   function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
   function makePanel(id, title) {
     var wrap = el('div', 'ta22panel'); wrap.id = id;
@@ -615,5 +661,5 @@
   }
   function init() { addButtons(); setTimeout(addButtons, 1500); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.__ta23 = { mark: 'ta-extras-v1 ta-content-mgr-v1 ta-automation-v1 ta-scripts-v1 ta-sentiment-v1 ta-seo-v1 ta-errorlog-v1 ta-stories-v1 ta-ga4-v1 ta-gtm-v1 ta-social-v1 ta-notify-v1 ta-apitester-v1 ta-pubqueue-v1 ta-yt-analytics-v1 ta-searchconsole-v1 ta-apiregistry-v1 ta-health-v1 ta-telegram-v1 ta-localize-v1 ta-pipeline-v1 ta-live-v1 ta-weekly-v1' };
+  window.__ta23 = { mark: 'ta-extras-v1 ta-content-mgr-v1 ta-automation-v1 ta-scripts-v1 ta-sentiment-v1 ta-seo-v1 ta-errorlog-v1 ta-stories-v1 ta-ga4-v1 ta-gtm-v1 ta-social-v1 ta-notify-v1 ta-apitester-v1 ta-pubqueue-v1 ta-yt-analytics-v1 ta-searchconsole-v1 ta-apiregistry-v1 ta-health-v1 ta-telegram-v1 ta-localize-v1 ta-pipeline-v1 ta-live-v1 ta-weekly-v1 ta-authfix-v1' };
 })();

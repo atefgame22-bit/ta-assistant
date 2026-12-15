@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var MARK = 'ta-vault-v1', WMARK = 'ta-webtask-v1', SMARK = 'ta-skills-v1';
-  function tok() { try { return localStorage.getItem('ta_token') || sessionStorage.getItem('ta_token') || ''; } catch (e) { return ''; } }
+  function tok() { try { return localStorage.getItem('zx_token') || localStorage.getItem('ta_token') || sessionStorage.getItem('ta_token') || ''; } catch (e) { return ''; } }
   async function api(path, body) {
     var r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: tok() }, body)) });
     return r.json();
