@@ -43,6 +43,10 @@
     '#taDrawer{position:fixed;top:0;bottom:0;inset-inline-start:0;width:min(320px,86vw);z-index:48;background:var(--panel);border-inline-end:1px solid var(--line);transform:translateX(-105%);visibility:hidden;transition:transform .25s ease,visibility 0s linear .25s;overflow-y:auto;padding:16px 14px calc(20px + env(safe-area-inset-bottom))}',
     'html[dir="rtl"] #taDrawer,body[dir="rtl"] #taDrawer{transform:translateX(105%)}',
     '#taDrawer.open{transform:translateX(0);visibility:visible;transition:transform .25s ease}',
+    // Specificity guard (2026-12-16 bug): html[dir=rtl] #taDrawer (111) beat
+    // #taDrawer.open (110), so in RTL the drawer never slid in — scrim showed,
+    // drawer stayed off-screen. The open rule must win in both directions.
+    'html[dir="rtl"] #taDrawer.open,body[dir="rtl"] #taDrawer.open{transform:translateX(0);visibility:visible}',
     '#taDrawer h3{font-size:15px;margin-bottom:10px}',
     '#taDrawer h4.taSec{font-size:12px;color:var(--mut);margin:16px 0 8px;font-weight:700}',
     '#taDrawer #chips{flex-wrap:wrap;overflow:visible;padding:0;gap:8px}',
@@ -95,8 +99,14 @@
   adoptAll();
   // Later scripts add buttons after us — adopt them as they appear, anywhere.
   if (window.MutationObserver) {
-    new MutationObserver(function () { adoptAll(); })
-      .observe(document.body, { childList: true, subtree: true });
+    // Debounced: chat streaming mutates the DOM constantly; adopt at most
+    // once per frame so the observer never saturates the main thread.
+    var adoptQueued = false;
+    new MutationObserver(function () {
+      if (adoptQueued) return;
+      adoptQueued = true;
+      requestAnimationFrame(function () { adoptQueued = false; adoptAll(); });
+    }).observe(document.body, { childList: true, subtree: true });
   }
   // Sweep once more after full load in case a script ran late.
   window.addEventListener('load', function () { setTimeout(adoptAll, 300); });

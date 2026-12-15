@@ -127,9 +127,26 @@
     loadVuln();
   }
 
+  function openGooglePanel() {
+    var g = document.getElementById('ta22google');
+    if (g) g.classList.add('open');
+    if (window.__ta22 && window.__ta22.renderGoogle) window.__ta22.renderGoogle();
+  }
   function addButtons() {
     var drawer = document.getElementById('taDrawer');
     if (!drawer || document.getElementById('ta25drawerSec')) return;
+    // Quick access pinned at the drawer top (Teva is mid-setup: Google link first).
+    var quick = el('div'); quick.id = 'ta25quick';
+    quick.appendChild(el('strong', null, '⭐ وصول سريع'));
+    var qg = el('button', 'ta22btn primary', '🔗 ربط جوجل');
+    qg.onclick = openGooglePanel;
+    var qv = el('button', 'ta22btn', '🔐 الخزنة الآمنة');
+    qv.onclick = function () { var v = document.getElementById('ta21vault'); if (v) v.classList.add('open'); if (window.__ta21openVault) window.__ta21openVault(); };
+    var qp = el('button', 'ta22btn', '🔓 سجلات النشر والأذونات');
+    qp.onclick = function () { P.wrap.classList.add('open'); render(); };
+    quick.appendChild(qg); quick.appendChild(qv); quick.appendChild(qp);
+    var h3 = drawer.querySelector('h3');
+    if (h3 && h3.nextSibling) drawer.insertBefore(quick, h3.nextSibling); else drawer.insertBefore(quick, drawer.firstChild);
     var sec = el('div'); sec.id = 'ta25drawerSec';
     sec.appendChild(el('strong', null, '🔓 الأذونات المفتوحة'));
     var b1 = el('button', 'ta22btn', '🔓 سجلات النشر والأذونات');
@@ -137,7 +154,54 @@
     sec.appendChild(b1);
     drawer.appendChild(sec);
   }
-  function init() { addButtons(); setTimeout(addButtons, 1500); }
+
+  // ---- Google link inside the ⋮ settings screen (never depends on the drawer) ----
+  async function deployApi(body) { var r = await fetch('/api/deploy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: tok() }, body)) }); return r.json(); }
+  async function settingsGoogleFlow(box, btn, gmail) {
+    btn.disabled = true; btn.textContent = 'بنجهّز رابط جوجل…';
+    var a = await deployApi({ action: 'youtube_auth_url', gmail: !!gmail }).catch(function () { return null; });
+    btn.disabled = false; btn.textContent = '🔗 ربط جوجل — موافقة جوجل';
+    box.innerHTML = '';
+    if (!a || !a.ok || !a.url) { box.appendChild(el('p', 'ta22bad', (a && a.error) || 'رابط الموافقة فشل — افتح «ربط جوجل» من الدرج')); return; }
+    box.appendChild(el('p', null, 'بنودّيك لصفحة موافقة جوجل في نفس التبويب… لو ما اتحركتش، دوس الرابط ده:'));
+    var lnk = el('a', null, '🔗 افتح موافقة جوجل'); lnk.href = a.url; lnk.style.cssText = 'display:block;font-weight:700;color:var(--accent,#ffc83c);padding:10px 0';
+    box.appendChild(lnk);
+    var cp = el('button', 'ta22btn', '📋 نسخ رابط الموافقة');
+    cp.onclick = function () { try { navigator.clipboard.writeText(a.url); cp.textContent = '✓ اتنسخ — الصقه في المتصفح'; } catch (e) { cp.textContent = 'النسخ فشل — دوس الرابط فوق'; } };
+    box.appendChild(cp);
+    try { sessionStorage.setItem('ta_google_linking', '1'); } catch (e) {}
+    setTimeout(function () { window.location.assign(a.url); }, 350);
+  }
+  function addSettingsGoogle() {
+    var sp = document.getElementById('settingsPanel');
+    if (!sp || document.getElementById('ta25setGoogle')) return;
+    var inner = sp.querySelector('div');
+    if (!inner) return;
+    var sec = el('div'); sec.id = 'ta25setGoogle';
+    sec.style.cssText = 'border:1px solid var(--line,#262640);border-radius:14px;padding:14px;margin:14px 0';
+    sec.appendChild(el('h3', null, '🔗 ربط جوجل وGmail'));
+    var st = el('p', null, 'بنفحص حالة الربط…');
+    sec.appendChild(st);
+    var gm = el('label', 'ta22row');
+    var chk = el('input'); chk.type = 'checkbox'; chk.style.width = 'auto';
+    gm.appendChild(chk); gm.appendChild(el('span', null, 'ضمّن Gmail (قراءة وإرسال) في نفس الموافقة'));
+    sec.appendChild(gm);
+    var go = el('button', 'ta22btn primary', '🔗 ربط جوجل — موافقة جوجل');
+    var fb = el('div');
+    go.onclick = function () { settingsGoogleFlow(fb, go, chk.checked); };
+    sec.appendChild(go); sec.appendChild(fb);
+    // Place next to the access/Gmail area: before the PIN/access section when found.
+    var anchor = document.getElementById('saveAccess');
+    var host = anchor;
+    while (host && host.parentNode !== inner) host = host.parentNode;
+    if (host) inner.insertBefore(sec, host); else inner.appendChild(sec);
+    deployApi({ action: 'google_status' }).then(function (r) {
+      if (r && r.ok && r.youtube) st.textContent = '✓ حساب جوجل مربوط — يوتيوب جاهز للرفع.';
+      else if (r && r.ok && !r.clientReady) st.textContent = 'الربط محتاج خطوة إعداد لمرة واحدة: YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel.';
+      else st.textContent = 'لسه مش مربوط — دوس الزرار ووافق على صفحة جوجل نفسها (T_a ما بيشوفش كلمة سرك).';
+    }).catch(function () { st.textContent = 'فحص الربط فشل — جرّب الزرار على طول.'; });
+  }
+  function init() { addButtons(); addSettingsGoogle(); setTimeout(function () { addButtons(); addSettingsGoogle(); }, 1500); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.__ta25 = { mark: 'ta-cicd-v1 ta-slack-v1 ta-pipewrite-v1 ta-vulnsched-v1' };
+  window.__ta25 = { mark: 'ta-cicd-v1 ta-slack-v1 ta-pipewrite-v1 ta-vulnsched-v1 ta-drawerfix-v1 ta-setgoogle-v1 ta-quickaccess-v1' };
 })();

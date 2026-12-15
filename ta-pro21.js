@@ -361,7 +361,16 @@
   }
 
   // ---------------- buttons + «افتح الخزنة» command ----------------
+  window.__ta21openVault = openVault;
+  // Header 🔐 (and its duplicate chip) opened the legacy notes vault; the
+  // secure vault is the vault now — rewire both to openVault (2026-12-16).
+  function wireHeaderVault() {
+    document.querySelectorAll('#vaultBtn').forEach(function (b) {
+      b.onclick = function () { openVault(); };
+    });
+  }
   function addButtons() {
+    wireHeaderVault();
     var drawer = document.getElementById('taDrawer');
     var defs = [
       ['🔐 الخزنة الآمنة', function () { openVault(); }],
