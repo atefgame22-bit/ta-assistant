@@ -112,7 +112,8 @@ export default async function handler(req, res) {
   // following. Reached via Vercel Schedules (*/15, path target carries the
   // CRON_SECRET bearer + x-vercel-cron-schedule header), the app's 2-minute
   // poll (manual + app token), and any slot below. State-gated in _grant.js.
-  const slot = req.query?.slot || req.body?.slot || (req.headers["x-vercel-cron-schedule"] === "*/15 * * * *" ? "hubfollow" : "");
+  const _schedHdr = String(req.headers["x-vercel-cron-schedule"] || "");
+  const slot = req.query?.slot || req.body?.slot || (req.headers["ce-vssscheduledat"] || _schedHdr.includes("*/15") ? "hubfollow" : "");
   if (slot === "hubfollow") {
     const { hubFollowTick } = await import("./_grant.js");
     const r = await hubFollowTick({ source: manual ? "app-poll" : "schedule" }).catch(e => ({ ok: false, error: String(e.message || e) }));

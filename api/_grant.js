@@ -522,22 +522,30 @@ export function hubWatchCheckDue(state, nowMs) {
   return { due: since >= gap, gapMs: gap, nextInSec: Math.max(0, Math.ceil((gap - since) / 1000)) };
 }
 
+// State lives in the GitHub ta-memory repo (memWriteJson PUT+sha): Supabase
+// room storage rejects overwrites for this key (insert-only; upsert -> 400,
+// measured live 2026-12-16), which froze the first state file. GitHub-backed
+// state updates reliably, same as automation-state.json.
+async function hubWatchLoadState() {
+  try {
+    const { memReadJson } = await import("./_vault.js");
+    const j = await memReadJson("hubwatch-state.json", {});
+    return j && typeof j === "object" ? j : {};
+  } catch { return {}; }
+}
 async function hubWatchSaveState(state) {
-  const { url, key } = sb();
-  const r = await fetch(url + "/storage/v1/object/room-files/chat/ta_hubwatch_state.json", {
-    method: "POST",
-    headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json", "x-upsert": "true" },
-    body: JSON.stringify(state), signal: AbortSignal.timeout(15000)
-  });
-  return r.ok;
+  try {
+    const { memWriteJson } = await import("./_vault.js");
+    await memWriteJson("hubwatch-state.json", state, "زيكو hub-watch state");
+    return true;
+  } catch { return false; }
 }
 
 export async function hubFollowTick(opts = {}) {
   const nowMs = opts.nowMs || Date.now();
   const source = opts.source || "tick";
   const out = { ok: true, mark: HUBWATCH_MARK, source, ran: false, mode: null, newCount: 0, followed: false, alerted: false, alertsSent: 0, orderNote: false };
-  let state = {};
-  try { const t = await getStorageText("ta_hubwatch_state.json", 100000); const j = JSON.parse(t || "{}"); if (j && typeof j === "object") state = j; } catch {}
+  let state = await hubWatchLoadState();
   const gate = hubWatchCheckDue(state, nowMs);
   if (!gate.due && !opts.force) { out.skipped = "cadence"; out.mode = state.mode || "quiet"; out.nextInSec = gate.nextInSec; out.lastCheckAt = state.lastCheckAt || null; return out; }
   const recentDesc = await hubRecent(30).catch(() => []);
@@ -591,7 +599,7 @@ export async function hubFollowTick(opts = {}) {
     state.orderNoteAt = nowMs;
   }
   const checks = Array.isArray(state.checks) ? state.checks : [];
-  checks.unshift({ at: new Date(nowMs).toISOString(), source, mode: d.mode, newCount: d.newCount, followed: out.followed, alerted: out.alerted });
+  checks.unshift({ at: new Date(nowMs).toISOString(), source, mode: d.mode, newCount: d.newCount, followed: out.followed, followWhy: out.followWhy || null, alerted: out.alerted });
   const next = {
     mark: HUBWATCH_MARK, mode: d.mode,
     lastCheckAt: nowMs, lastSeenId: d.maxId, lastActivityAt: d.lastActivityAt,
