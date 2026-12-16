@@ -26,7 +26,7 @@
   function tok(){try{return localStorage.getItem("zx_token")||"";}catch(e){return "";}}
   function api(action,extra){
     var body=Object.assign({token:tok(),action:action},extra||{});
-    return fetch("/api/bridge",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+    return fetch("/api/hub",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
       .then(function(r){return r.json();});
   }
   function detectIntent(text){
@@ -51,7 +51,7 @@
   function pollJob(id){
     if(pollers[id]) return;
     pollers[id]=setInterval(function(){
-      api("status",{id:id}).then(function(r){
+      api("bridge_status",{id:id}).then(function(r){
         var j=r&&r.jobs&&r.jobs[0]; if(!j) return;
         if(j.status==="done"||j.status==="failed"){
           clearInterval(pollers[id]); delete pollers[id];
@@ -62,7 +62,7 @@
     },20000);
   }
   function submit(job_type,input_ref){
-    return api("submit",{job_type:job_type,input_ref:input_ref}).then(function(r){
+    return api("bridge_submit",{job_type:job_type,input_ref:input_ref}).then(function(r){
       if(r&&r.ok&&r.job){ pollJob(r.job.id); renderList(); return r.job; }
       throw new Error((r&&r.error)||"الشغلانة ما اتبعتتش");
     });
@@ -96,7 +96,7 @@
   var listBox=null;
   function renderList(){
     if(!listBox) return;
-    api("list").then(function(r){
+    api("bridge_list").then(function(r){
       listBox.innerHTML="";
       var jobs=(r&&r.jobs)||[];
       if(!jobs.length){ listBox.appendChild(el("div",null,"لسه مفيش شغلانات — ابعت أول واحدة فوق.")); return; }
