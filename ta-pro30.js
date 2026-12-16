@@ -69,6 +69,21 @@
     return lines.join('\n');
   };
 
+  // Prepared editing template workflows (CapCut / Adobe Express style),
+  // options for Amelia to approve per video — never auto-applied to a publish.
+  L.TEMPLATES = {
+    hook: { name: 'قالب الخطاف (CapCut)', steps: ['أول فريم: لحظة الحادثة نفسها، نص محروق ≤7 كلمات', 'زوم سريع 0.3ث على وجه/يد الشخصية ثم ثبات', 'قصات كل 3–4 ثواني على إيقاع الجمل', 'ذروة ثابتة عند لحظة التوتر، ثم سؤال تعليق محروق في النهاية', 'loudnorm مرحلتين: −16 LUFS، سقف TP −1.5'] },
+    ranking: { name: 'قالب الرانكينج (CapCut)', steps: ['ترتيب الأضعف للأقوى، رقم كبير ثابت لكل لحظة', 'انتقال موحد بين اللحظات (قطع مباشر)', 'رقم 1 في النهاية مع وقفة قبل الكشف', 'سؤال تعليق: أنهي نهاية وجعتك أكتر؟', 'كليباتنا الأصلية بس — ممنوع كليبات ناس تانية'] },
+    horror: { name: 'قالب الرعب التشويقي (CapCut)', steps: ['إضاءة منخفضة ثابتة وصوت بيئة خفيف تحت السرد', 'صمت قصير قبل لحظة الكشف', 'نهاية معلقة + سؤال تعليق', 'ممنوع دم/عنف صريح — تشويق بس', 'ترجمة فصحى محروقة بنفس المواصفة'] },
+    thumb: { name: 'قالب الصورة المصغرة (Adobe Express)', steps: ['وجه واحد كبير بتعبير واضح + 2–4 كلمات فضول', 'تباين عالٍ وخلفية بسيطة', 'ممنوع حرق المغزى في النص', 'نسختان A/B لمراجعة أميليا', 'تصدير 1080×1920 للشورت'] }
+  };
+  L.templateText = function (key, videoName) {
+    var t = L.TEMPLATES[key]; if (!t) return '';
+    return '🎬 قالب مونتاج مقترح — ' + t.name + ' لفيديو: ' + (String(videoName || '').trim() || 'بدون اسم') + '\n' +
+      t.steps.map(function (x, i) { return (i + 1) + '. ' + x; }).join('\n') +
+      '\n(خيار مجهز لاعتماد أميليا لكل فيديو — التنفيذ باتش-فقط وبعد قياسها) — زيكو';
+  };
+
   if (typeof module !== 'undefined' && module.exports) { module.exports = L; return; }
   if (typeof document === 'undefined') return;
 
@@ -120,6 +135,20 @@
   cp.style.cssText = 'width:100%;margin-top:8px';
   cp.onclick = function () { if (lastReport) copy(lastReport); };
   body.appendChild(cp);
+  var tplH = el('h4', null, 'قوالب مونتاج جاهزة (لاعتماد أميليا لكل فيديو)');
+  tplH.style.cssText = 'margin-top:16px'; body.appendChild(tplH);
+  var tplSel = el('select'); tplSel.style.cssText = 'width:100%;margin:6px 0';
+  Object.keys(L.TEMPLATES).forEach(function (k) { var o = el('option', null, L.TEMPLATES[k].name); o.value = k; tplSel.appendChild(o); });
+  body.appendChild(tplSel);
+  var tplOut = el('div'); tplOut.style.cssText = 'font-size:14px;line-height:1.8;white-space:pre-wrap;margin-top:8px';
+  function renderTpl() { tplOut.textContent = L.templateText(tplSel.value, nameI.value); }
+  tplSel.onchange = renderTpl; nameI.addEventListener('input', renderTpl);
+  body.appendChild(tplOut);
+  var tplCopy = el('button', 'ta22btn', '📋 انسخ القالب للغرفة');
+  tplCopy.style.cssText = 'width:100%;margin-top:8px';
+  tplCopy.onclick = function () { copy(L.templateText(tplSel.value, nameI.value)); };
+  body.appendChild(tplCopy);
+  renderTpl();
 
   function addButtons() {
     var drawer = document.getElementById('taDrawer');

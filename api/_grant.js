@@ -164,6 +164,74 @@ export async function hubPost(body) {
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, id: Array.isArray(j) ? j[0]?.id : null, sender: Array.isArray(j) ? (j[0]?.sender || null) : null };
 }
+// --- Continuous self-development micro-cycles (Teva 2026-12-16 02:07):
+// frequent small cycles in Amelia-approved categories auto-apply server-side
+// (knowledge additions, alert-style tuning, tooling/scouting entries); every
+// cycle logged before/after. Publishing/spending/keys/site publishes are
+// NEVER auto-applied — those stay proposals for Amelia/Teva.
+export const SELFDEV_KNOWLEDGE_POOL = [
+  "مواصفة الصوت: loudnorm على مرحلتين (قياس ثم تطبيق) بهدف −16 LUFS وسقف TP −1.5 dBTP و48kHz ستيريو",
+  "الترجمة المحروقة: فصحى، Noto Naskh Arabic 44، MarginV 330، سطر ≤42 حرفًا وسرعة قراءة 2.4 كلمة/ثانية",
+  "العنوان الذهبي: صغير ثابت 34 بلون FFC83C وMarginV 402 فوق الترجمة",
+  "أول فريم هو الحادثة، ووعد واضح في أول 3 ثواني، وقصات كل 3–6 ثواني",
+  "تجميع الحركة من الصور الثابتة: زوم/بان بطيء + قصات إيقاعية، وذروة ثابتة عند لحظة التوتر",
+  "تجميع باتش-فقط: إصلاح الجزء الناقص فقط وإبقاء المعتمد كما هو، مع إعادة قياس الجزء المعدل",
+  "ترتيب الرانكينج: الأضعف للأقوى من كليباتنا الأصلية فقط، ورقم 1 في النهاية",
+  "توقيت الترجمة: كل سطر 1.2–6 ثواني على الشاشة، ومزامنة مع بداية الجملة الصوتية",
+  "حزمة النشر: عنوان يفتح فضولًا ولا يحرق المغزى، وسؤال تعليق بخيارين",
+  "فحص ما قبل النشر: إفصاح ذكاء اصطناعي + سجل أصالة لكل كليب + فحص تغليف"
+];
+export const SCOUT_POOL = [
+  { tool: "CapCut Web", free: "مجاني أساسي", gives: "قوالب مونتاج جاهزة وترجمة تلقائية للشورتات", link: "https://www.capcut.com" },
+  { tool: "Adobe Express", free: "خطة مجانية محدودة", gives: "قوالب صور مصغرة وسوشيال سريعة", link: "https://www.adobe.com/express" },
+  { tool: "Photopea", free: "مجاني في المتصفح", gives: "تحرير صور بمستوى فوتوشوب للصور المصغرة", link: "https://www.photopea.com" },
+  { tool: "Squoosh", free: "مجاني مفتوح المصدر", gives: "ضغط صور للويب من غير فقد جودة واضح", link: "https://squoosh.app" },
+  { tool: "Openverse", free: "مجاني", gives: "صور وموسيقى مرخصة مفتوحة للاستخدام التجاري بشروط الترخيص", link: "https://openverse.org" },
+  { tool: "Pexels", free: "مجاني", gives: "فيديوهات وصور مخزون للمراجع والإلهام", link: "https://www.pexels.com" },
+  { tool: "Freesound", free: "مجاني بحساب", gives: "مؤثرات صوتية مرخصة للمونتاج", link: "https://freesound.org" },
+  { tool: "OBS Studio", free: "مجاني مفتوح المصدر", gives: "تسجيل شاشة وبث مباشر لاحقًا", link: "https://obsproject.com" },
+  { tool: "ffmpeg.wasm", free: "مجاني مفتوح المصدر", gives: "معالجة فيديو داخل المتصفح (قص/تحويل/ترجمة)", link: "https://ffmpegwasm.netlify.app" },
+  { tool: "TinyPNG", free: "مجاني محدود شهريًا", gives: "تصغير صور الموقع لتسريع التحميل", link: "https://tinypng.com" }
+];
+export async function runSelfDevCycle(nowMs = Date.now()) {
+  const out = { ran: false, category: null, before: null, after: null };
+  let log = { cycles: [], lastAt: 0, idx: 0 };
+  try { const t = await getStorageText("ta_selfdev_log.json", 200000); const j = JSON.parse(t || "{}"); if (j && Array.isArray(j.cycles)) log = j; } catch {}
+  if (nowMs - (log.lastAt || 0) < 30 * 60000) return { ...out, skipped: "throttle" };
+  const cats = ["knowledge", "alert-style", "scouting"];
+  const cat = cats[(log.idx || 0) % cats.length];
+  out.category = cat;
+  if (cat === "knowledge") {
+    try {
+      const { loadMemory, saveMemory } = await import("./memory.js");
+      const { facts } = await loadMemory();
+      const cur = Array.isArray(facts) ? facts : [];
+      const next = SELFDEV_KNOWLEDGE_POOL.find(f => !cur.includes(f));
+      out.before = "حقائق الذاكرة: " + cur.length;
+      if (next) { cur.push(next); await saveMemory(cur.slice(-120)); out.after = "أضفت حقيقة إنتاج: " + next.slice(0, 80); }
+      else out.after = "كل حقائق الإنتاج الأساسية مسجلة — لا إضافة";
+    } catch (e) { out.after = "تعذر الوصول للذاكرة: " + String(e.message || e).slice(0, 80); }
+  } else if (cat === "alert-style") {
+    let cfg = { maxPerRun: 3, essence: 90 };
+    try { const t = await getStorageText("ta_alert_cfg.json", 20000); const j = JSON.parse(t || "{}"); if (j && j.maxPerRun) cfg = j; } catch {}
+    out.before = "تنبيه: حد " + cfg.maxPerRun + " / جوهر " + cfg.essence + " حرف";
+    cfg = cfg.maxPerRun >= 3 ? { maxPerRun: 2, essence: 80 } : { maxPerRun: 3, essence: 90 };
+    try { await putStorage("ta_alert_cfg.json", JSON.stringify(cfg), "application/json"); } catch {}
+    out.after = "تنبيه: حد " + cfg.maxPerRun + " / جوهر " + cfg.essence + " حرف (ضمن حدود معتمدة 2–3)";
+  } else {
+    let scout = { entries: [] };
+    try { const t = await getStorageText("ta_scout_log.json", 200000); const j = JSON.parse(t || "{}"); if (j && Array.isArray(j.entries)) scout = j; } catch {}
+    out.before = "سجل استكشاف الأدوات: " + scout.entries.length + " أداة";
+    const next = SCOUT_POOL.find(x => !scout.entries.some(e => e.tool === x.tool));
+    if (next) { scout.entries.push({ ...next, at: new Date(nowMs).toISOString() }); try { await putStorage("ta_scout_log.json", JSON.stringify(scout), "application/json"); } catch {} out.after = "أضفت أداة للسجل: " + next.tool + " (" + next.free + ")"; }
+    else out.after = "سجل الاستكشاف مكتمل من القائمة الحالية";
+  }
+  log.cycles.unshift({ at: new Date(nowMs).toISOString(), category: cat, before: out.before, after: out.after, applied: true });
+  log.cycles = log.cycles.slice(0, 100); log.lastAt = nowMs; log.idx = (log.idx || 0) + 1;
+  try { await putStorage("ta_selfdev_log.json", JSON.stringify(log), "application/json"); } catch {}
+  out.ran = true;
+  return out;
+}
 // --- Hub alerts to Teva (Teva 2026-12-16): ONE short Telegram line for
 // important Hub events only; details stay in the Hub and the 08:00 summary.
 export function classifyHubAlert(m) {
@@ -206,9 +274,11 @@ export async function hubAlerts(msgs) {
   let sentIds = [];
   try { const t = await getStorageText("ta_alert_sent.json", 50000); const j = JSON.parse(t || "{}"); sentIds = Array.isArray(j.ids) ? j.ids : []; } catch {}
   const seen = new Set(sentIds);
+  let cfg = { maxPerRun: 3 };
+  try { const t = await getStorageText("ta_alert_cfg.json", 20000); const j = JSON.parse(t || "{}"); if (j && j.maxPerRun >= 1 && j.maxPerRun <= 5) cfg = j; } catch {}
   let changed = false;
   for (const m of (msgs || [])) {
-    if (out.sent >= 3) break;
+    if (out.sent >= cfg.maxPerRun) break;
     if (!m || seen.has(m.id)) continue;
     const a = classifyHubAlert(m);
     if (!a) continue;
