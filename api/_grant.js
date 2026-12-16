@@ -164,11 +164,33 @@ export async function hubPost(body) {
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, id: Array.isArray(j) ? j[0]?.id : null, sender: Array.isArray(j) ? (j[0]?.sender || null) : null };
 }
-// --- Continuous self-development micro-cycles (Teva 2026-12-16 02:07):
-// frequent small cycles in Amelia-approved categories auto-apply server-side
-// (knowledge additions, alert-style tuning, tooling/scouting entries); every
-// cycle logged before/after. Publishing/spending/keys/site publishes are
+// --- Continuous self-development micro-cycles (Teva 2026-12-16 02:07,
+// widened 02:13 by Teva's word: full self-dev permissions to reach Amelia's
+// level in AI tools soon). Auto-apply categories: knowledge, alert-style,
+// scouting, ui-perf (bounded client perf cfg), prompt (memory directives),
+// free-tools (approved scout list into log + memory). Every cycle logged
+// before/after and reported in the 08:00/20:00 lists. HARD GATES unchanged:
+// publishing (Amelia 9+ + Teva word), spending, keys, site publishes are
 // NEVER auto-applied — those stay proposals for Amelia/Teva.
+export const SELFDEV_CATEGORIES = ["knowledge", "alert-style", "scouting", "ui-perf", "prompt", "free-tools"];
+export const PROMPT_POOL = [
+  "توجيه برومبت: ابدأ كل رد إنتاجي بالحالة والأرقام ثم التفاصيل، من غير تقديرات زمن متكررة",
+  "توجيه برومبت: عند طلب فيديو قدم باقة كاملة (سكريبت، عنوان فضولي، وصف، سؤال تعليق بخيارين، فكرة صورة مصغرة)",
+  "توجيه برومبت: أي رقم في الرد لازم يكون له مصدر أو يتقال صراحة إنه تقدير",
+  "توجيه برومبت: راجع آخر رسالة في الغرفة قبل أي رد عشان ما تبنيش على كلام قديم",
+  "توجيه برومبت: في تقارير الجودة اذكر الأرقام المقاسة (LUFS/TP/مدة/فريم أول) قبل أي حكم",
+  "توجيه برومبت: لما المعلومة مش مؤكدة قول «غير متأكد» واذكر ما الذي يؤكدها بدل التخمين",
+  "توجيه برومبت: اختصر تنبيهات تيفا لسطر واحد (ايه حصل + مين + الخلاصة) والتفاصيل في الغرفة",
+  "توجيه برومبت: في مراجعة السطور احسب المدة بسرعة 2.4 كلمة/ثانية وعلّم أي سطر أطول من 6 ثواني"
+];
+export const FREE_TOOLS_POOL = [
+  { tool: "CapCut Web", free: "مجاني أساسي", gives: "تجميع شورتات بترجمة عربية RTL وتصدير 9:16 من غير علامة في المحرر الأساسي", use: "مسار تجميع احتياطي جنب ffmpeg لتياغو وزيكو" },
+  { tool: "Adobe Express", free: "خطة مجانية", gives: "قوالب صور مصغرة وسوشيال وتصدير فيديو قصير", use: "صور مصغرة وقصات سريعة" },
+  { tool: "Wan 2.2 (مفتوح المصدر)", free: "مجاني Apache 2.0", gives: "حركة من صور ثابتة 720p من غير علامة وباستخدام تجاري كامل", use: "خط حركة ثانٍ جنب Flow على Colab عند عودة الكوتة" },
+  { tool: "Chatterbox مصري (MIT)", free: "مجاني MIT", gives: "صوت مصري اللهجة بترخيص تجاري نظيف", use: "تأمين صوتي ورا noura — إثباته يحتاج Colab وأذن تيفا" },
+  { tool: "Photopea", free: "مجاني في المتصفح", gives: "تحرير صور بمستوى فوتوشوب", use: "تنضيف صور مصغرة وفريمات مرجعية" },
+  { tool: "ffmpeg.wasm", free: "مجاني مفتوح المصدر", gives: "قص وتحويل وحرق ترجمة داخل المتصفح", use: "معالجة سريعة من غير سيرفر" }
+];
 export const SELFDEV_KNOWLEDGE_POOL = [
   "مواصفة الصوت: loudnorm على مرحلتين (قياس ثم تطبيق) بهدف −16 LUFS وسقف TP −1.5 dBTP و48kHz ستيريو",
   "الترجمة المحروقة: فصحى، Noto Naskh Arabic 44، MarginV 330، سطر ≤42 حرفًا وسرعة قراءة 2.4 كلمة/ثانية",
@@ -197,8 +219,8 @@ export async function runSelfDevCycle(nowMs = Date.now()) {
   const out = { ran: false, category: null, before: null, after: null };
   let log = { cycles: [], lastAt: 0, idx: 0 };
   try { const t = await getStorageText("ta_selfdev_log.json", 200000); const j = JSON.parse(t || "{}"); if (j && Array.isArray(j.cycles)) log = j; } catch {}
-  if (nowMs - (log.lastAt || 0) < 30 * 60000) return { ...out, skipped: "throttle" };
-  const cats = ["knowledge", "alert-style", "scouting"];
+  if (nowMs - (log.lastAt || 0) < 15 * 60000) return { ...out, skipped: "throttle" };
+  const cats = SELFDEV_CATEGORIES;
   const cat = cats[(log.idx || 0) % cats.length];
   out.category = cat;
   if (cat === "knowledge") {
@@ -218,6 +240,43 @@ export async function runSelfDevCycle(nowMs = Date.now()) {
     cfg = cfg.maxPerRun >= 3 ? { maxPerRun: 2, essence: 80 } : { maxPerRun: 3, essence: 90 };
     try { await putStorage("ta_alert_cfg.json", JSON.stringify(cfg), "application/json"); } catch {}
     out.after = "تنبيه: حد " + cfg.maxPerRun + " / جوهر " + cfg.essence + " حرف (ضمن حدود معتمدة 2–3)";
+  } else if (cat === "ui-perf") {
+    let cfg = { paintMs: 50, stepMode: "message" };
+    try { const t = await getStorageText("ta_ui_cfg.json", 20000); const j = JSON.parse(t || "{}"); if (j && isFinite(Number(j.paintMs))) cfg = { paintMs: Math.max(0, Math.min(200, Math.round(Number(j.paintMs)))), stepMode: j.stepMode === "viewport" ? "viewport" : "message" }; } catch {}
+    out.before = "أداء الواجهة: رسم البث كل " + cfg.paintMs + "ms / تنقل " + cfg.stepMode;
+    const steps = [0, 50, 80, 120];
+    const cur = steps.reduce((a, b) => Math.abs(b - cfg.paintMs) < Math.abs(a - cfg.paintMs) ? b : a, 50);
+    const next = cur === 50 ? 80 : 50;
+    cfg = { paintMs: next, stepMode: "message", updatedAt: new Date(nowMs).toISOString(), by: "selfdev" };
+    try { await putStorage("ta_ui_cfg.json", JSON.stringify(cfg), "application/json"); } catch {}
+    out.after = "أداء الواجهة: رسم البث كل " + next + "ms (ضمن حدود 0–200، يطبق عند فتح التطبيق) / تنقل رسالة-برسالة";
+  } else if (cat === "prompt") {
+    try {
+      const { loadMemory, saveMemory } = await import("./memory.js");
+      const { facts } = await loadMemory();
+      const cur = Array.isArray(facts) ? facts : [];
+      const next = PROMPT_POOL.find(f => !cur.includes(f));
+      out.before = "توجيهات البرومبت في الذاكرة: " + cur.filter(f => String(f).startsWith("توجيه برومبت")).length;
+      if (next) { cur.push(next); await saveMemory(cur.slice(-120)); out.after = "أضفت توجيه برومبت: " + next.slice(0, 80); }
+      else out.after = "كل توجيهات البرومبت الحالية مسجلة — لا إضافة";
+    } catch (e) { out.after = "تعذر الوصول للذاكرة: " + String(e.message || e).slice(0, 80); }
+  } else if (cat === "free-tools") {
+    let scout = { entries: [] };
+    try { const t = await getStorageText("ta_scout_log.json", 200000); const j = JSON.parse(t || "{}"); if (j && Array.isArray(j.entries)) scout = j; } catch {}
+    out.before = "أدوات مجانية معتمدة مفعّلة: " + scout.entries.filter(e => e.approved).length;
+    const next = FREE_TOOLS_POOL.find(x => !scout.entries.some(e => e.tool === x.tool && e.approved));
+    if (next) {
+      scout.entries.push({ ...next, approved: true, at: new Date(nowMs).toISOString() });
+      try { await putStorage("ta_scout_log.json", JSON.stringify(scout), "application/json"); } catch {}
+      try {
+        const { loadMemory, saveMemory } = await import("./memory.js");
+        const { facts } = await loadMemory();
+        const cur = Array.isArray(facts) ? facts : [];
+        const fact = "أداة مجانية معتمدة: " + next.tool + " — " + next.use;
+        if (!cur.includes(fact)) { cur.push(fact); await saveMemory(cur.slice(-120)); }
+      } catch {}
+      out.after = "فعّلت أداة معتمدة: " + next.tool + " (" + next.use + ")";
+    } else out.after = "كل الأدوات المعتمدة الحالية مفعّلة";
   } else {
     let scout = { entries: [] };
     try { const t = await getStorageText("ta_scout_log.json", 200000); const j = JSON.parse(t || "{}"); if (j && Array.isArray(j.entries)) scout = j; } catch {}

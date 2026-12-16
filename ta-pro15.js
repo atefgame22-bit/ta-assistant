@@ -67,7 +67,22 @@
   // 155: jump-button visibility rule (pure)
   function taJumpState(scrollTop, scrollHeight, clientHeight){
     var max=Math.max(0,scrollHeight-clientHeight);
-    return {showTop:scrollTop>600, showBottom:(max-scrollTop)>600, max:max};
+    return {showTop:scrollTop>260, showBottom:(max-scrollTop)>260, max:max};
+  }
+  // 155b: gradual step target — one message per tap, capped at 85% of the
+  // viewport so a tall message never leaps in a single tap (Teva 2026-12-16).
+  function taStepTarget(tops, scrollTop, dir, viewH, max){
+    var cap=Math.max(120, Math.round(viewH*0.85)), target;
+    if(dir<0){
+      target=0;
+      for(var i=0;i<tops.length;i++){ if(tops[i]<scrollTop-8) target=tops[i]; }
+      if(scrollTop-target>cap) target=scrollTop-cap;
+    }else{
+      target=max;
+      for(var j=tops.length-1;j>=0;j--){ if(tops[j]>scrollTop+8) target=tops[j]; }
+      if(target-scrollTop>cap) target=scrollTop+cap;
+    }
+    return Math.max(0, Math.min(max, Math.round(target)));
   }
   // 156: numbered voice-line exporter
   function taVoiceLines(text){
@@ -132,7 +147,7 @@
   var closeBtn=$('toolsClose');
   if(closeBtn && !$('ttab-pro15')){
     var pane=document.createElement('div'); pane.id='ttab-pro15'; pane.style.display='none';
-    pane.innerHTML='<p style="color:var(--mut);font-size:12px">151) الصق رابط في خانة الكتابة وهيظهر زرار قراءة فورية. 152) مصحّح ترقيم ومسافات عربي. 153) موزّع زمن المشاهد. 154) نجّم أي إجابة بـ⭐ وارجعلها هنا. 155) أزرار قفز لأول/آخر الشات. 156) مصدّر سطور صوت مرقّمة. 157) حوّل الادعاءات الرقمية لاستعلامات تحقق.</p>'
+    pane.innerHTML='<p style="color:var(--mut);font-size:12px">151) الصق رابط في خانة الكتابة وهيظهر زرار قراءة فورية. 152) مصحّح ترقيم ومسافات عربي. 153) موزّع زمن المشاهد. 154) نجّم أي إجابة بـ⭐ وارجعلها هنا. 155) أزرار تنقّل تدريجي رسالة-برسالة (ضغطة طويلة = أول/آخر الشات). 156) مصدّر سطور صوت مرقّمة. 157) حوّل الادعاءات الرقمية لاستعلامات تحقق.</p>'
       +'<textarea id="fpIn" rows="4" style="width:100%" placeholder="الصق نص محتاج تنضيف ترقيم…"></textarea>'
       +'<button class="iconbtn" id="fpBtn">✏️ صلّح الترقيم</button><div id="fpOut" style="margin-top:6px"></div>'
       +'<hr><input id="saTotal" type="number" value="60" style="width:100%" placeholder="المدة الكلية بالثواني"><textarea id="saIn" rows="5" style="width:100%" placeholder="المشاهد سطر سطر…"></textarea>'
@@ -192,7 +207,7 @@
       m.appendChild(b);
     });
   }
-  if(chat && window.MutationObserver){ new MutationObserver(function(){addStars();}).observe(chat,{childList:true}); addStars(); }
+  if(chat && window.MutationObserver){ new MutationObserver(function(muts){ var need=false; muts.forEach(function(m){ m.addedNodes.forEach(function(n){ if(n.nodeType===1&&n.classList&&n.classList.contains('msg'))need=true; }); }); if(need)addStars(); }).observe(chat,{childList:true}); addStars(); }
   // 155: floating jump buttons
   if(chat && !$('taJump15')){
     var wrap=document.createElement('div'); wrap.id='taJump15';
@@ -200,8 +215,26 @@
     wrap.innerHTML='<button class="iconbtn" id="taJumpTop" style="display:none">⬆️</button><button class="iconbtn" id="taJumpBot" style="display:none">⬇️</button>';
     document.body.appendChild(wrap);
     var jt=$('taJumpTop'), jb=$('taJumpBot');
-    jt.onclick=function(){chat.scrollTo({top:0,behavior:'smooth'});};
-    jb.onclick=function(){chat.scrollTo({top:chat.scrollHeight,behavior:'smooth'});};
+    jt.title='رسالة لفوق — ضغطة طويلة: أول الشات'; jb.title='رسالة لتحت — ضغطة طويلة: آخر الشات';
+    function msgTops(){
+      var cr=chat.getBoundingClientRect(), st=chat.scrollTop, out=[];
+      chat.querySelectorAll('.msg').forEach(function(m){ out.push(Math.round(m.getBoundingClientRect().top-cr.top+st)); });
+      return out;
+    }
+    function step(dir){
+      var max=Math.max(0,chat.scrollHeight-chat.clientHeight);
+      var t=taStepTarget(msgTops(), chat.scrollTop, dir, chat.clientHeight, max);
+      chat.scrollTo({top:t,behavior:'smooth'});
+    }
+    function edge(dir){ chat.scrollTo({top:dir<0?0:chat.scrollHeight,behavior:'smooth'}); }
+    function bindStep(btn,dir){
+      var timer=null, longFired=false;
+      btn.addEventListener('pointerdown',function(){ longFired=false; timer=setTimeout(function(){ longFired=true; edge(dir); if(navigator.vibrate)navigator.vibrate(20); },450); });
+      ['pointerup','pointerleave','pointercancel'].forEach(function(ev){ btn.addEventListener(ev,function(){ if(timer){clearTimeout(timer); timer=null;} }); });
+      btn.addEventListener('click',function(){ if(longFired){ longFired=false; return; } step(dir); });
+      btn.addEventListener('dblclick',function(){ edge(dir); });
+    }
+    bindStep(jt,-1); bindStep(jb,1);
     chat.addEventListener('scroll',function(){
       var s=taJumpState(chat.scrollTop,chat.scrollHeight,chat.clientHeight);
       jt.style.display=s.showTop?'block':'none'; jb.style.display=s.showBottom?'block':'none';

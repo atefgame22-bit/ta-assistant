@@ -146,16 +146,20 @@
     var sendBtn=$('send');
     if(sendBtn)sendBtn.addEventListener('click',function(){sendT=Date.now()});
     if(chat&&window.MutationObserver){
+      var latQ=false;
       var obs=new MutationObserver(function(){
+        if(!sendT||latQ)return; latQ=true;
+        requestAnimationFrame(function(){ latQ=false;
         if(!sendT)return;
-        var bots=chat.querySelectorAll('.msg.bot');
-        var last=bots[bots.length-1];
+        var last=chat.lastElementChild;
+        if(last&&!(last.classList&&last.classList.contains('bot'))){ var bots=chat.querySelectorAll('.msg.bot'); last=bots[bots.length-1]; }
         if(last&&last.textContent&&last.textContent.replace(/[.·\s]/g,'').length>3){
           var ms=Date.now()-sendT; sendT=0;
           if(ms>300&&ms<120000){lats.push(ms); if(lats.length>20)lats=lats.slice(-20); try{localStorage.setItem('zx_lats',JSON.stringify(lats))}catch(e){} showLat();}
         }
+        });
       });
-      obs.observe(chat,{childList:true,subtree:true,characterData:true});
+      obs.observe(chat,{childList:true,subtree:true});
     }
     async function ping(){
       if(document.hidden)return;

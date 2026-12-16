@@ -72,6 +72,15 @@ function selfDevFallback(today, slot) {
   for (let i = 0; i < 10; i++) items.push(SELFDEV_POOL[(off + i) % SELFDEV_POOL.length]);
   return items.map((t, i) => (i + 1) + ". " + t + " — ليه: يرفع جودة شغلي اليومي؛ إزاي: " + (i % 2 ? "يحتاج اعتماد أميليا وتنفيذها في التحديث الساعي" : "أقدر أبدأه سيرفريًا بعد اعتماد أميليا")).join("\n");
 }
+async function appliedCyclesNote() {
+  try {
+    const { getStorageText } = await import("./_grant.js");
+    const j = JSON.parse((await getStorageText("ta_selfdev_log.json", 200000)) || "{}");
+    const cycles = Array.isArray(j.cycles) ? j.cycles.slice(0, 6) : [];
+    if (!cycles.length) return "";
+    return "\n✅ اتطبق تلقائيًا في دورات التطوير الأخيرة:\n" + cycles.map(c => "- [" + c.category + "] " + String(c.after || "").slice(0, 110)).join("\n");
+  } catch { return ""; }
+}
 async function selfDevList(ctx, today, slot) {
   const label = slot === "evening" ? "مساء" : "صباح";
   const prompt = "أنت زيكو، مساعد تيفا ومنفذ مساعد تحت أميليا قائدة الإنتاج. اكتب قائمة تطوير ذاتي مرقمة من 10 بنود بالضبط لما تحتاج تطويره في نفسك، موزعة على: الجودة، السرعة، الأدوات، مهارات الإنتاج، أسلوب التنبيه. كل بند في سطر واحد بصيغة: رقم. المجال: البند — ليه: سبب عملي — إزاي: سيرفريًا عندي أو يحتاج أميليا. البنود لازم تكون ملموسة وقابلة للتنفيذ، ومبنية على سياق الغرفة التالي لو فيه إشارات، وداخل البوابات: صفر نشر، صفر صرف، صفر مفاتيح، والتنفيذ بعد موافقة أميليا بس. لا مقدمات ولا خاتمة — القائمة المرقمة بس.\nسياق الغرفة:\n" + String(ctx || "").slice(0, 3000);
@@ -85,10 +94,10 @@ async function selfDevList(ctx, today, slot) {
       const gj = await g.json().catch(() => ({}));
       const txt = (gj.choices?.[0]?.message?.content || "").trim();
       const lines = txt.split("\n").filter(l => /^\s*[0-9٠-٩]{1,2}\s*[.)\-]/.test(l));
-      if (g.ok && lines.length >= 8) return lines.slice(0, 10).join("\n");
+      if (g.ok && lines.length >= 8) return lines.slice(0, 10).join("\n") + (await appliedCyclesNote());
     } catch { /* fallback below */ }
   }
-  return selfDevFallback(today, slot);
+  return selfDevFallback(today, slot) + (await appliedCyclesNote());
 }
 
 export default async function handler(req, res) {
