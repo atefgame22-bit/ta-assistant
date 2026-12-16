@@ -294,10 +294,16 @@ export function validateShip(file, content) {
   try { new Function(c); } catch (e) { errors.push("خطأ صياغة: " + String(e.message || e).slice(0, 120)); }
   return { ok: errors.length === 0, errors, md5: md5hex(c), bytes: Buffer.byteLength(c) };
 }
-export function shipHealth(liveText, expectedMd5) {
+export function shipHealth(liveText, expectedMd5, liveVersion, expectedVersion) {
   if (liveText == null) return { healthy: false, why: "الملف الحي مش بيرد" };
   const m = md5hex(liveText);
-  return m === expectedMd5 ? { healthy: true, md5: m } : { healthy: false, why: "بصمة الحي مختلفة عن المشحون", md5: m };
+  if (m !== expectedMd5) return { healthy: false, why: "بصمة الحي مختلفة عن المشحون", md5: m };
+  // ta-autoupdate-v1: a ship is only healthy when version.json advanced to
+  // (or past) the shipped build, so open apps auto-update onto it.
+  if (expectedVersion && String(liveVersion || "") < String(expectedVersion)) {
+    return { healthy: false, why: "version.json لسه ما تقدمش للإصدار المشحون", md5: m, liveVersion: liveVersion || "" };
+  }
+  return { healthy: true, md5: m, liveVersion: liveVersion || "" };
 }
 
 // ---------- 5) site bundles (GA4 format: files + MD5 manifest + proof) ----------

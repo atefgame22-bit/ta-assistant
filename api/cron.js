@@ -321,7 +321,8 @@ export default async function handler(req, res) {
         const p = ship && ship.pending;
         if (p) {
           const live = await tfetch("https://zx-assistant-thigo3.vercel.app/" + p.file, { cache: "no-store" }, 15000).then(r => r.ok ? r.text() : null).catch(() => null);
-          const h = shipHealth(live, p.md5);
+          const liveVer = await tfetch("https://zx-assistant-thigo3.vercel.app/version.json", { cache: "no-store" }, 8000).then(r => r.json()).then(j => j.version || "").catch(() => "");
+          const h = shipHealth(live, p.md5, liveVer, p.versionAtShip || "");
           const ageMin = (Date.now() - p.at) / 60000;
           if (h.healthy) {
             ship.log.unshift({ at: new Date().toISOString(), file: p.file, result: "live-ok", md5: p.md5, note: p.note || "" });

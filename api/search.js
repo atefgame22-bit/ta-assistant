@@ -977,7 +977,8 @@ if ("notifications" === o) {
         const p = rec.pending;
         if (!p) return s.json({ ok: true, mark: MAX_MARK, status: "no-pending" });
         const live = await fetch("https://zx-assistant-thigo3.vercel.app/" + p.file, { cache: "no-store", signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.text() : null).catch(() => null);
-        const h = shipHealth(live, p.md5);
+        const liveVer = await fetch("https://zx-assistant-thigo3.vercel.app/version.json", { cache: "no-store" }).then(r => r.json()).then(j => j.version || "").catch(() => "");
+        const h = shipHealth(live, p.md5, liveVer, p.versionAtShip || "");
         const ageMin = (Date.now() - p.at) / 60000;
         if (h.healthy) {
           rec.log.unshift({ at: new Date().toISOString(), file: p.file, result: "live-ok", md5: p.md5, note: p.note || "" });
@@ -1011,7 +1012,8 @@ if ("notifications" === o) {
       await putStorage("ta_selfship_prev_" + file, prev, "text/javascript").catch(() => {});
       const put = await gh("PUT", "/repos/" + GH_OWNER + "/" + GH_REPO + "/contents/vercel/" + file, { message: "زيكو selfship " + file + " — " + String(_b.note || "تحسين ذاتي").slice(0, 120), content: Buffer.from(content, "utf8").toString("base64"), sha: cur.j && cur.j.sha });
       if (!put.ok) return s.status(502).json({ error: "الشحن فشل (" + put.status + "): " + String(put.j.message || "").slice(0, 120) });
-      rec.pending = { file, md5: v.md5, prevMd5: md5hex(prev), at: Date.now(), note: String(_b.note || "").slice(0, 200) };
+      const _verAtShip = await fetch("https://zx-assistant-thigo3.vercel.app/version.json", { cache: "no-store" }).then(r => r.json()).then(j => j.version || "").catch(() => "");
+      rec.pending = { file, md5: v.md5, prevMd5: md5hex(prev), at: Date.now(), note: String(_b.note || "").slice(0, 200), versionAtShip: _verAtShip };
       rec.log.unshift({ at: new Date().toISOString(), file, result: "shipped-pending-health", md5: v.md5, before: rec.pending.prevMd5.slice(0, 8), note: rec.pending.note });
       rec.log = rec.log.slice(0, 50);
       await memWriteJson("ta_selfship.json", rec, "زيكو selfship");
