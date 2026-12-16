@@ -480,7 +480,7 @@ export const HARDENING_CHECKLIST = [
 export function bundleText(bundle, manifest) {
   const lines = [
     "🌐 حزمة موقع جاهزة لقياس أميليا — " + s(bundle?.name, 80),
-    "الملفات: " + manifest.length + " | الحجم الكلي: " + manifest.reduce((a, x) => a + x.bytes, 0) + " بايت",
+    "الملفات: " + manifest.length + " | الحجم الكلي: " + manifest.reduce((a, x) => a + x.bytes, 0) + " بايت | بصمة الحزمة: " + md5hex(manifest.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => x.name + ":" + x.md5).join("\n")),
     "مانيفست MD5:",
     ...manifest.map(x => "• " + x.name + " — " + x.bytes + "B — " + x.md5),
     "إثبات الرندر المطلوب قبل النشر: 390/768/1440 + diff ضد الحي + فحص روابط المساعد العام وصفر روابط خاصة.",

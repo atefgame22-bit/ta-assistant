@@ -2,6 +2,7 @@ import t from "crypto";
 import { geminiGenerate as _gem } from "./_gemini.js";
 import { GRANT_MARK, sanitizeName, nextVersionName, probeMp4, listStorage, putStorage, getStorageText, hubPost, pubUrl, readRating, hubRecent } from "./_grant.js";
 import { MAX_MARK, normalizeSlot, slotGate, parseTevaWord, moveSlot, slotPackageText, normalizeMetaTest, parseSwapApproval, swapTransition, metaSwapOrder, PARITY, paritySummary, parityText, reviewLines, lineReviewText, packagingVariants, competitorDigest, competitorDigestText, validateShip, shipHealth, bundleManifest, parseBundleApproval, validateBundle, bundleText, md5hex, GAMES, normalizeScore, leaderboard, mergeProgress, zombieWave, shooterLevel, appGenPrompt, parseAppFiles, appPreviewHtml, SEED_APPS, passwordStrength, phishingRisk, headersAudit, HARDENING_CHECKLIST } from "./_max.js";
+import { CFDEPLOY_MARK, cfGate, cfGateText, cfDeploy, liveMarkersOk, cfProofText, bundleMd5, CF_SITE_URL } from "./_cfdeploy.js";
 import { VAULT_MARK, WEBTASK_MARK, SKILLS_MARK, VAULT_FILE, validateVaultDoc, parsePageStructure, planSteps, isCredentialField, matchRecipes, makeRecipe, memReadJson, memWriteJson } from "./_vault.js";
 import { WORK_MARK, TRANSLATE_MARK, SURVEY_MARK, translatePrompt, splitBatch, mergeGlossary, planPrompt, parsePlan, stepPrompt, workReportMd, surveyPrompt, SURVEY_BOUNDARY } from "./_work.js";
 import { TRANSLATE_FALLBACK_MARK, CONTENT_MGR_MARK, AUTOMATION_MARK, SCRIPTS_MARK, translateWithFallback, searchFiles, isOwnTaFile, sanitizeContentName, copyStorage, deleteStorage, normalizeSchedule, dueSchedules, markRan, cairoParts, normalizeScript, scriptLogEntry } from "./_extras.js";
@@ -1027,6 +1028,41 @@ if ("notifications" === o) {
       if (_b.toHub) { const hp = await hubPost(text).catch(() => null); hubId = hp && hp.id; }
       return s.json({ ok: true, mark: MAX_MARK, manifest, text, file: fname, url: pubUrl(fname), hubId, protectedTouched: v.protectedTouched, note: "الحزمة جاهزة لقياس أميليا ونشرها بعد كلمة تيفا" });
     } catch (e) { return s.status(502).json({ error: "حزمة الموقع فشلت: " + String(e.message || e).slice(0, 120) }); }
+  }
+
+  if ("cf_gate" === o || "cf_deploy" === o) {
+    try {
+      const fname = "ta_bundle_" + String(_b.name || "").replace(/[^a-zA-Z0-9._-]/g, "_") + ".json";
+      const txt = await getStorageText(fname, 2000000).catch(() => null);
+      if (!txt) return s.status(404).json({ error: "الحزمة مش موجودة في تخزين الغرفة — جهّزها الأول من لوحة حزم المواقع" });
+      const doc = JSON.parse(txt);
+      const bundle = doc.bundle || {};
+      const recent = await hubRecent(300).catch(() => []);
+      const tokenPresent = !!process.env.CF_PAGES_TOKEN;
+      const gate = cfGate(bundle, recent, tokenPresent);
+      const gateText = cfGateText(gate, bundle.name);
+      if ("cf_gate" === o) return s.json({ ok: true, mark: CFDEPLOY_MARK, gate, text: gateText, tokenPresent });
+      if (!gate.ready) {
+        let hubId = null;
+        if (_b.toHub) { const hp = await hubPost(gateText).catch(() => null); hubId = hp && hp.id; }
+        return s.json({ ok: true, mark: CFDEPLOY_MARK, deployed: false, gate, text: gateText, hubId, note: "النشر واقف عند البوابات — صفر رفع حصل" });
+      }
+      const fetchLive = async () => { const r = await fetch(CF_SITE_URL + "/", { signal: AbortSignal.timeout(15000) }).catch(() => null); return r ? await r.text().catch(() => "") : ""; };
+      const beforeHtml = await fetchLive();
+      const before = liveMarkersOk(beforeHtml, null);
+      const dep = await cfDeploy({ token: process.env.CF_PAGES_TOKEN, accountId: process.env.CF_ACCOUNT_ID || "", project: process.env.CF_PAGES_PROJECT || "potato-platform", files: bundle.files });
+      if (!dep.ok) return s.status(502).json({ error: dep.error, mark: CFDEPLOY_MARK, gate });
+      await new Promise(r => setTimeout(r, 4000));
+      const afterHtml = await fetchLive();
+      const idx = (bundle.files || []).find(f => String(f.name).split("/").pop() === "index.html");
+      const after = liveMarkersOk(afterHtml, idx ? md5hex(String(idx.content || "")) : null);
+      const proof = cfProofText({ bundleName: bundle.name, bmd5: gate.bundleMd5, before, after, dep, gate });
+      const log = await memReadJson("ta_cf_deploy_log.json", { deploys: [] }).catch(() => ({ deploys: [] }));
+      log.deploys = [...(log.deploys || []), { at: new Date().toISOString(), bundle: bundle.name, bundleMd5: gate.bundleMd5, deploymentId: dep.deploymentId, url: dep.url, beforeMd5: before.md5, afterMd5: after.md5, ratingMsg: gate.rating.id, wordMsg: gate.word.id }].slice(-30);
+      await memWriteJson("ta_cf_deploy_log.json", log).catch(() => {});
+      const hp = await hubPost(proof).catch(() => null);
+      return s.json({ ok: true, mark: CFDEPLOY_MARK, deployed: true, gate, dep, before, after, proof, hubId: hp && hp.id });
+    } catch (e) { return s.status(502).json({ error: "نشر Cloudflare فشل: " + String(e.message || e).slice(0, 160) }); }
   }
 
   if ("ocr" === o) {
