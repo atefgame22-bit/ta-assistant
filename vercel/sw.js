@@ -1,0 +1,30 @@
+const V = "ta-20261216-0226";
+const STATIC = ["/icon-192.png","/icon-512.png","/manifest.json","/ta-pro.js","/ta-pro9.js","/ta-pro10.js","/ta-pro11.js","/ta-pro12.js","/ta-pro13.js","/ta-pro14.js","/ta-pro15.js","/ta-pro16.js","/ta-pro17.js","/ta-pro18.js","/ta-pro19.js","/ta-pro20.js","/ta-pro21.js","/ta-pro22.js","ta-pro23.js","/ta-pro24.js","/ta-pro25.js","/ta-pro26.js","/ta-pro27.js","/ta-pro28.js","/ta-pro29.js","/ta-pro30.js","/ta-pro31.js","/public.html"];
+self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(STATIC)).catch(()=>{}).then(()=>self.skipWaiting())));
+self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k=>k!==V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener("fetch", e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== "GET") return;
+  if (e.request.mode === "navigate" || u.pathname.endsWith("version.json") || u.pathname.startsWith("/api/")) {
+    e.respondWith(fetch(e.request, { cache: "no-store" }).catch(() => caches.match(e.request)));
+    return;
+  }
+  if (STATIC.includes(u.pathname)) {
+    e.respondWith(caches.match(e.request).then(hit => {
+      const net = fetch(e.request).then(r => { if (r && r.ok) { const cp = r.clone(); caches.open(V).then(c => c.put(e.request, cp)); } return r; }).catch(() => hit);
+      return hit || net;
+    }));
+    return;
+  }
+  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+});
+self.addEventListener('push', function (e) {
+  var data = {};
+  try { data = e.data.json(); } catch (err) { data = { title: 'بطاطس', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(data.title || 'بطاطس | حكايات', { body: data.body || '', data: { url: data.url || '/' } }));
+});
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var url = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil(clients.openWindow(url));
+});
