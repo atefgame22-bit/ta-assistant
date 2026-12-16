@@ -1,4 +1,4 @@
-// Ziko vision handler — marker ta-vision-retry-v2.
+// Ziko vision handler — marker ta-vision-retry-v3.
 // Fix (2026-12-16, Teva phone test): the old handler tried 3 models
 // sequentially at 30s each (plus key retries), which can exceed the
 // platform function duration and get killed mid-flight; the client then
@@ -9,9 +9,9 @@ import crypto from "crypto";
 import { geminiGenerate as _gem, geminiKeys as _gkeys } from "./_gemini.js";
 
 export const maxDuration = 60;
-export const VISION_MARKER = "ta-vision-retry-v2";
+export const VISION_MARKER = "ta-vision-retry-v3";
 
-const MODELS = ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.8-pro"];
+export const MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"];
 const GROQ_MODELS = [
   "meta-llama/llama-4-scout-17b-16e-instruct",
   "meta-llama/llama-4-maverick-17b-128e-instruct",
@@ -35,11 +35,13 @@ export function classifyVisionError({ status = 0, json = {}, error = null, text 
 
 export const TRANSIENT_CATEGORIES = new Set(["timeout", "network", "quota", "model", "empty"]);
 
-export function visionBody(model, prompt, mime, data) {
-  const generationConfig = { temperature: 0.2, maxOutputTokens: 2048 };
-  // 2.5-flash thinking can eat the budget and return empty text; vision
-  // reading does not need it.
-  if (model === "gemini-2.5-flash") generationConfig.thinkingConfig = { thinkingBudget: 0 };
+export function visionBody(model, prompt, mime, data, opts = {}) {
+  const generationConfig = { temperature: 0.2, maxOutputTokens: 4096 };
+  // Current Gemini models take thinking_level (thinking_budget was
+  // replaced). Vision reading needs little thinking; "low" keeps the
+  // output budget for the actual reading. opts.noThink drops the field
+  // entirely (fallback if a model rejects it).
+  if (!opts.noThink) generationConfig.thinkingConfig = { thinkingLevel: "low" };
   return {
     contents: [
       {
@@ -81,7 +83,20 @@ export async function runVision({
         if (r.ok && r.text && r.text.trim()) return { ok: true, reply: r.text, model, attempts };
         const category = classifyVisionError(r);
         last = { category, detail: `${model}: ${r.json?.error?.message || r.error?.message || "HTTP " + r.status}`.slice(0, 220) };
-        if (category === "bad-image" || category === "bad-request") return { ok: false, ...last, attempts };
+        if (category === "bad-image") return { ok: false, ...last, attempts };
+        // A missing model never ends the attempt: skip to the next real
+        // model immediately (no retry, no sleep), then to Groq vision.
+        if (category === "model-missing") break;
+        if (category === "bad-request") {
+          if (/thinking/i.test(last.detail) && retry === 0) {
+            attempts++;
+            const r2 = await gem({ model, body: visionBody(model, prompt, mime, image, { noThink: true }), timeoutMs: PER_ATTEMPT_MS });
+            if (r2.ok && r2.text && r2.text.trim()) return { ok: true, reply: r2.text, model, attempts };
+            last = { category: classifyVisionError(r2), detail: `${model} (noThink): ${r2.json?.error?.message || r2.error?.message || "HTTP " + r2.status}`.slice(0, 220) };
+            if (last.category === "bad-image") return { ok: false, ...last, attempts };
+          }
+          break;
+        }
         if (retry === 0 && TRANSIENT_CATEGORIES.has(category)) { await sleepImpl(800); continue; }
         break;
       }
