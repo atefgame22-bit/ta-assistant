@@ -472,3 +472,135 @@ export async function readRating(video) {
   if (hub) return { rated: true, score: hub.score, by: hub.by, at: hub.at, source: "hub" };
   return { rated: false, score: null };
 }
+
+// --- Hub watch: continuous room following (Teva order 2026-12-16 08:26 Cairo,
+// marker ta-hub-watch-v1). Ziko follows the Team Hub room continuously:
+// while conversation/work is active he participates (existing follow pipeline:
+// alerts + self-dev cycle + reply/suggestion drafts); while the room is quiet
+// he checks at least every 5 minutes. Cadence reality on Vercel Hobby:
+// legacy cron runs at most once/day, so ticks arrive from (a) Vercel
+// Schedules beta every 15 min, (b) the open app polling every 2 min,
+// (c) every cron slot and light ticks on chat activity. The tick itself is
+// state-gated so extra triggers never spam: active room = follow at most
+// every 2 min (and the follow pipeline itself only posts when newer room
+// messages exist after Ziko's last post); quiet room = one cheap check
+// every 5 min. ALL standing gates stay inside the follow pipeline:
+// drafts/suggestions only, zero publishing, zero spending, zero permission
+// requests, banned-topic filter and approval parser untouched.
+export const HUBWATCH_MARK = "ta-hub-watch-v1";
+export const HUBWATCH_ACTIVE_FOLLOW_GAP_MS = 2 * 60000;
+export const HUBWATCH_QUIET_CHECK_GAP_MS = 5 * 60000;
+export const HUBWATCH_ACTIVE_WINDOW_MS = 15 * 60000;
+export const HUBWATCH_ALERT_GAP_MS = 30 * 60000;
+
+export function hubWatchDecide(state, msgsAsc, nowMs) {
+  const st = state || {};
+  const msgs = Array.isArray(msgsAsc) ? msgsAsc : [];
+  const lastSeenId = +st.lastSeenId || 0;
+  const others = msgs.filter(m => m && !isOwnSender(m.sender));
+  const newMsgs = others.filter(m => (+m.id || 0) > lastSeenId);
+  const lastOther = others.length ? others[others.length - 1] : null;
+  const lastActivityAt = lastOther ? (Date.parse(lastOther.created_at || "") || 0) : (+st.lastActivityAt || 0);
+  const active = newMsgs.length >= 2 || (lastActivityAt > 0 && nowMs - lastActivityAt <= HUBWATCH_ACTIVE_WINDOW_MS);
+  const mode = active ? "active" : "quiet";
+  const quietEnded = st.mode === "quiet" && active && newMsgs.length > 0;
+  const direct = newMsgs.some(m => /T_a|زيكو|Ziko|ziko|تي ايه|تي_ايه/.test(String(m.body || "")));
+  // A light tick (chat path) records activity without running the follow
+  // model call; followPending carries that debt so the next full tick still
+  // follows even though lastSeenId already advanced past those messages.
+  const pending = !!st.followPending;
+  const followDue = (newMsgs.length > 0 || pending) && (active || direct || pending) && nowMs - (+st.lastFollowAt || 0) >= HUBWATCH_ACTIVE_FOLLOW_GAP_MS;
+  const alertDue = quietEnded && nowMs - (+st.lastAlertAt || 0) >= HUBWATCH_ALERT_GAP_MS;
+  const maxId = msgs.reduce((a, m) => Math.max(a, +m.id || 0), lastSeenId);
+  return { mode, active, newMsgs, newCount: newMsgs.length, lastActivityAt, quietEnded, direct, followDue, alertDue, maxId };
+}
+
+export function hubWatchCheckDue(state, nowMs) {
+  const st = state || {};
+  const gap = st.mode === "active" ? 60000 : HUBWATCH_QUIET_CHECK_GAP_MS;
+  const since = nowMs - (+st.lastCheckAt || 0);
+  return { due: since >= gap, gapMs: gap, nextInSec: Math.max(0, Math.ceil((gap - since) / 1000)) };
+}
+
+async function hubWatchSaveState(state) {
+  const { url, key } = sb();
+  const r = await fetch(url + "/storage/v1/object/room-files/chat/ta_hubwatch_state.json", {
+    method: "POST",
+    headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json", "x-upsert": "true" },
+    body: JSON.stringify(state), signal: AbortSignal.timeout(15000)
+  });
+  return r.ok;
+}
+
+export async function hubFollowTick(opts = {}) {
+  const nowMs = opts.nowMs || Date.now();
+  const source = opts.source || "tick";
+  const out = { ok: true, mark: HUBWATCH_MARK, source, ran: false, mode: null, newCount: 0, followed: false, alerted: false, alertsSent: 0, orderNote: false };
+  let state = {};
+  try { const t = await getStorageText("ta_hubwatch_state.json", 100000); const j = JSON.parse(t || "{}"); if (j && typeof j === "object") state = j; } catch {}
+  const gate = hubWatchCheckDue(state, nowMs);
+  if (!gate.due && !opts.force) { out.skipped = "cadence"; out.mode = state.mode || "quiet"; out.nextInSec = gate.nextInSec; out.lastCheckAt = state.lastCheckAt || null; return out; }
+  const recentDesc = await hubRecent(30).catch(() => []);
+  const msgsAsc = (Array.isArray(recentDesc) ? recentDesc.slice().reverse() : []);
+  const d = hubWatchDecide(state, msgsAsc, nowMs);
+  out.ran = true; out.mode = d.mode; out.newCount = d.newCount; out.direct = d.direct;
+  // Standing-task snapshot (counts only, refreshed at most every 15 min).
+  let openTasks = +state.openTasks || 0;
+  if (nowMs - (+state.tasksCheckedAt || 0) >= 15 * 60000) {
+    try { const { loadTasks } = await import("./tasks.js"); const { tasks } = await loadTasks(); openTasks = (Array.isArray(tasks) ? tasks : []).filter(t => !t.done).length; state.tasksCheckedAt = nowMs; } catch {}
+  }
+  out.openTasks = openTasks;
+  // Important-event Telegram alerts (existing deduped path).
+  if (d.newCount > 0) {
+    try { const a = await hubAlerts(d.newMsgs); out.alertsSent = a.sent || 0; } catch {}
+  }
+  // Quiet -> active wake-up alert: one short Telegram line (Teva's alert rule).
+  if (d.alertDue) {
+    const r = await sendTelegramAlert("🔔 زيكو: نشاط جديد في غرفة الفريق بعد هدوء — أنا بتابع دلوقتي وبشتغل على مهامي. التفاصيل في الغرفة.").catch(() => ({ ok: false }));
+    out.alerted = !!r.ok; if (r.ok) state.lastAlertAt = nowMs;
+  }
+  // Participation: run the existing follow pipeline (alerts + self-dev cycle
+  // + reply/suggestion drafts under every standing gate). Light ticks (chat
+  // path) only record activity so Teva's reply is never delayed by a model
+  // call; the next full tick (app poll <=2 min, schedule <=15 min) follows.
+  let followResult = null;
+  if (d.followDue && !opts.light) {
+    try {
+      const base = process.env.HUBWATCH_BASE || "https://zx-assistant-thigo3.vercel.app";
+      const { key } = sb();
+      const r = await fetch(base + "/api/hub", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: key, action: "follow" }), signal: AbortSignal.timeout(50000)
+      });
+      followResult = await r.json().catch(() => ({}));
+      out.followed = !!(followResult && followResult.posted);
+      out.followWhy = (followResult && followResult.why) || null;
+      out.followId = (followResult && followResult.id) || null;
+      state.lastFollowAt = nowMs;
+    } catch (e) { out.followError = String(e.message || e).slice(0, 120); out.followPending = true; }
+  } else if (d.followDue && opts.light) {
+    out.followPending = true;
+  }
+  // One-time Hub-visible note that Teva's follow order is active.
+  if (!state.orderNoteAt) {
+    const already = msgsAsc.some(m => isOwnSender(m.sender) && String(m.body || "").includes(HUBWATCH_MARK));
+    if (!already) {
+      const p = await hubPost("👁️ زيكو — أمر متابعة الغرفة شغال [" + HUBWATCH_MARK + "]: بأمر تيفا (2026-12-16) أنا بتابع غرفة الفريق باستمرار: وقت النشاط أشارك وأقترح وأشتغل على مهامي الثابتة، ووقت الهدوء أفحص الغرفة كل 5 دقائق على الأقل، مع تنبيه تيليجرام قصير عند عودة النشاط بعد هدوء. حدودي ثابتة: مسودات واقتراحات للمراجعة بس، صفر نشر، صفر صرف، صفر طلب صلاحيات. حالة المتابعة (نشطة/هادية + آخر فحص) ظاهرة في تطبيقي.").catch(() => ({ ok: false }));
+      out.orderNote = !!p.ok; out.orderNoteId = p.id || null;
+    }
+    state.orderNoteAt = nowMs;
+  }
+  const checks = Array.isArray(state.checks) ? state.checks : [];
+  checks.unshift({ at: new Date(nowMs).toISOString(), source, mode: d.mode, newCount: d.newCount, followed: out.followed, alerted: out.alerted });
+  const next = {
+    mark: HUBWATCH_MARK, mode: d.mode,
+    lastCheckAt: nowMs, lastSeenId: d.maxId, lastActivityAt: d.lastActivityAt,
+    lastFollowAt: +state.lastFollowAt || 0, lastAlertAt: +state.lastAlertAt || 0,
+    orderNoteAt: state.orderNoteAt || null, tasksCheckedAt: +state.tasksCheckedAt || 0,
+    openTasks, followPending: !!out.followPending,
+    checks: checks.slice(0, 30), updatedAt: new Date(nowMs).toISOString()
+  };
+  out.stateSaved = await hubWatchSaveState(next).catch(() => false);
+  out.lastCheckAt = nowMs; out.lastSeenId = d.maxId;
+  return out;
+}

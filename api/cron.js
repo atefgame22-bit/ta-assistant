@@ -108,6 +108,16 @@ export default async function handler(req, res) {
   const manual = req.query?.manual === "1" || req.body?.manual === true;
   const token = req.body?.token || req.query?.token || "";
   if (!cronOk && !(manual && appTokenOk(token))) return res.status(401).json({ error: "unauthorized" });
+  // Hub watch tick (Teva 2026-12-16 08:26, ta-hub-watch-v1): continuous room
+  // following. Reached via Vercel Schedules (*/15, path target carries the
+  // CRON_SECRET bearer + x-vercel-cron-schedule header), the app's 2-minute
+  // poll (manual + app token), and any slot below. State-gated in _grant.js.
+  const slot = req.query?.slot || req.body?.slot || (req.headers["x-vercel-cron-schedule"] === "*/15 * * * *" ? "hubfollow" : "");
+  if (slot === "hubfollow") {
+    const { hubFollowTick } = await import("./_grant.js");
+    const r = await hubFollowTick({ source: manual ? "app-poll" : "schedule" }).catch(e => ({ ok: false, error: String(e.message || e) }));
+    return res.json({ ok: true, slot: "hubfollow", ...r });
+  }
   const force = manual && (req.query?.force === "1" || req.body?.force === true);
 
   const SB = process.env.SUPABASE_URL, KEY = process.env.SUPABASE_KEY;
@@ -121,6 +131,9 @@ export default async function handler(req, res) {
     return r;
   };
   const today = cairoToday();
+
+  // Every cron slot also ticks the hub watch (state-gated; never blocks).
+  try { const { hubFollowTick } = await import("./_grant.js"); await hubFollowTick({ source: "cron-slot" }); } catch {}
 
   try {
     // 1) Read recent room messages (guarded: a non-array body must never crash the run)
