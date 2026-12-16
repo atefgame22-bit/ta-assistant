@@ -83,6 +83,24 @@ async function appliedCyclesNote() {
     return "\n✅ اتطبق تلقائيًا في دورات التطوير الأخيرة:\n" + cycles.map(c => "- [" + c.category + "] " + String(c.after || "").slice(0, 110)).join("\n");
   } catch { return ""; }
 }
+// ta-projmem-v1: project-status block for morning/evening summaries.
+// Reads the server copy synced from the app (ta_projects.json). Honest by
+// construction: only recorded fields are printed; empty store -> no block.
+async function projectsBlock() {
+  try {
+    const { memReadJson } = await import("./_vault.js");
+    const doc = await memReadJson("ta_projects.json", { projects: [] });
+    const ps = Array.isArray(doc.projects) ? doc.projects : [];
+    if (!ps.length) return "";
+    const lines = ps.slice(0, 10).map(p => {
+      const open = Array.isArray(p.open) ? p.open : [];
+      const done = Array.isArray(p.done) ? p.done : [];
+      return `- ${String(p.name || "").slice(0, 80)}: الحالة «${String(p.status || "لسه ما اتسجلش").slice(0, 140)}» | اتعمل ${done.length} | فاضل ${open.length}${open.length ? " (" + open.slice(0, 2).join("؛ ").slice(0, 160) + ")" : ""} | الخطوة الجاية: ${String(p.nextStep || "—").slice(0, 140)}`;
+    });
+    return `\n\n📂 حالة المشاريع (من ذاكرة زيكو المسجلة):\n${lines.join("\n")}`;
+  } catch { return ""; }
+}
+
 async function selfDevList(ctx, today, slot) {
   const label = slot === "evening" ? "مساء" : "صباح";
   const prompt = "أنت زيكو، مساعد تيفا ومنفذ مساعد تحت أميليا قائدة الإنتاج. اكتب قائمة تطوير ذاتي مرقمة من 10 بنود بالضبط لما تحتاج تطويره في نفسك، موزعة على: الجودة، السرعة، الأدوات، مهارات الإنتاج، أسلوب التنبيه. كل بند في سطر واحد بصيغة: رقم. المجال: البند — ليه: سبب عملي — إزاي: سيرفريًا عندي أو يحتاج أميليا. البنود لازم تكون ملموسة وقابلة للتنفيذ، ومبنية على سياق الغرفة التالي لو فيه إشارات، وداخل البوابات: صفر نشر، صفر صرف، صفر مفاتيح، والتنفيذ بعد موافقة أميليا بس. لا مقدمات ولا خاتمة — القائمة المرقمة بس.\nسياق الغرفة:\n" + String(ctx || "").slice(0, 3000);
@@ -181,7 +199,8 @@ export default async function handler(req, res) {
     }
 
     const selfDevMorning = await selfDevList(ctx, today, "morning").catch(() => selfDevFallback(today, "morning"));
-    const body = (`🤖 زيكو: ملخص الصباح التلقائي (${today}):\n${String(summary).slice(0, 2000)}\n\n🛠️ قائمة تطويري الذاتي (صباح ${today}) — لمراجعة أميليا، والتنفيذ بعد موافقتها بس:\n${selfDevMorning}\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صيغة الاعتماد: «اعتمد من قائمة <رقم رسالة القائمة> بنود 1،3» — الاعتماد من غير مرجع رقم القائمة ما بيتحسبش.`).slice(0, 4000);
+    const projBlock = await projectsBlock();
+    const body = (`🤖 زيكو: ملخص الصباح التلقائي (${today}):\n${String(summary).slice(0, 2000)}${projBlock}\n\n🛠️ قائمة تطويري الذاتي (صباح ${today}) — لمراجعة أميليا، والتنفيذ بعد موافقتها بس:\n${selfDevMorning}\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صيغة الاعتماد: «اعتمد من قائمة <رقم رسالة القائمة> بنود 1،3» — الاعتماد من غير مرجع رقم القائمة ما بيتحسبش.`).slice(0, 4000);
 
     // 6) Post with one retry
     let posted = false, postId = null, postStatus = 0;
@@ -314,7 +333,7 @@ export default async function handler(req, res) {
         if (partsE.hour >= 20 && state.selfdevEveningDay !== today) {
           const ctxE = msgs.slice(-30).map(m => `${m.sender}: ${String(m.body || "").slice(0, 250)}`).join("\n");
           const listE = await selfDevList(ctxE, today, "evening").catch(() => selfDevFallback(today, "evening"));
-          const pE = await hubSend("🛠️ زيكو: قائمة تطويري الذاتي (مساء " + today + ") — لمراجعة أميليا:\n" + listE + "\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صفر تنفيذ قبل الموافقة. صيغة الاعتماد: «اعتمد من قائمة <رقم رسالة القائمة> بنود 1،3» — الاعتماد من غير مرجع رقم القائمة ما بيتحسبش.").catch(() => null);
+          const pE = await hubSend("🛠️ زيكو: قائمة تطويري الذاتي (مساء " + today + ") — لمراجعة أميليا:\n" + listE + (await projectsBlock()) + "\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صفر تنفيذ قبل الموافقة. صيغة الاعتماد: «اعتمد من قائمة <رقم رسالة القائمة> بنود 1،3» — الاعتماد من غير مرجع رقم القائمة ما بيتحسبش.").catch(() => null);
           if (pE && pE.ok) {
             state.selfdevEveningDay = today;
             await memWriteJson("automation-state.json", state, "زيكو selfdev evening");

@@ -215,6 +215,32 @@ export default async function e(req,s){
       return s.json({ ok: okW, mark: SKILLS_MARK, recipe: dup || incoming, count: recipes.length });
     } catch (e) { return s.status(502).json({ error: "حفظ المهارة فشل" }); }
   }
+  // ---- ta-projmem-v1: project memory sync (Teva 2026-12-16 20:15) ----
+  // Server copy of zx_projects so morning/evening summaries can report
+  // project status. Every string is secret-redacted server-side before
+  // storage (defense in depth — the client already redacts briefs).
+  if ("proj_get" === o) {
+    const doc = await memReadJson("ta_projects.json", { projects: [] });
+    return s.json({ ok: true, mark: "ta-projmem-v1", projects: Array.isArray(doc.projects) ? doc.projects : [] });
+  }
+  if ("proj_put" === o) {
+    try {
+      const _red = (v) => String(v == null ? "" : v)
+        .replace(/(password|passwd|pwd|otp|token|secret|api[_-]?key|pin|كلمة\s*السر|الباسورد|رمز\s*التحقق|كود\s*التحقق)\s*[:=：]?\s*([A-Za-z0-9_\-\.!@#$%^*]{3,})/gi, "$1: [محذوف — سر]")
+        .replace(/\b(sk-[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[A-Z0-9]{12,}|AIza[A-Za-z0-9_\-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,})\b/g, "[محذوف — سر]")
+        .replace(/\b(?=[A-Za-z0-9_\-]{24,}\b)(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9_\-]+\b/g, "[محذوف — سر]");
+      const _arr = (x, n) => (Array.isArray(x) ? x : []).map(v => _red(v).slice(0, 240)).filter(Boolean).slice(0, n || 30);
+      const projects = (Array.isArray(_b.projects) ? _b.projects : []).slice(0, 30).map(p => ({
+        id: String(p.id || "").slice(0, 40), name: _red(p.name).slice(0, 80), goal: _red(p.goal).slice(0, 240),
+        site: _red(p.site).slice(0, 160), status: _red(p.status).slice(0, 240) || "لسه ما اتسجلش",
+        done: _arr(p.done), open: _arr(p.open), nextStep: _red(p.nextStep).slice(0, 240),
+        updatedAt: String(p.updatedAt || new Date().toISOString()).slice(0, 40),
+        briefs: (Array.isArray(p.briefs) ? p.briefs : []).slice(0, 10).map(b => ({ fileName: _red(b.fileName).slice(0, 120), at: String(b.at || "").slice(0, 40), whatItIs: _red(b.whatItIs).slice(0, 200), keyFacts: _arr(b.keyFacts, 8), tasks: _arr(b.tasks, 8) }))
+      })).filter(p => p.id && p.name);
+      const okW = await memWriteJson("ta_projects.json", { projects, updatedAt: new Date().toISOString() }, "زيكو project memory sync");
+      return s.json({ ok: okW, mark: "ta-projmem-v1", count: projects.length });
+    } catch (e) { return s.status(502).json({ error: "حفظ ذاكرة المشاريع فشل" }); }
+  }
   const _gemText = async (prompt, maxTokens) => { const r = await _gem({ body: { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: maxTokens || 2000 } }, timeoutMs: 40000 }); return (r && r.text || "").trim(); };
   // ---- ta-work-v1: translation studio + work runner + survey co-pilot ----
   if ("glossary_get" === o) {
