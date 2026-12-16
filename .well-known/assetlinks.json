@@ -3,6 +3,6 @@
       "target": {
         "namespace": "android_app",
         "package_name": "app.ta.assistant",
-        "sha256_cert_fingerprints": ["EA:B5:FF:97:D3:9E:CF:1C:DB:C2:F9:58:09:68:49:2E:40:C6:B7:E5:4D:E8:66:CA:DB:82:94:EF:AC:21:C7:F4"]
+        "sha256_cert_fingerprints": ["CF:10:24:4C:EA:1E:8D:65:AF:6C:96:F4:FC:87:1F:D5:92:2B:3D:F6:A7:AB:D3:2C:22:4B:6B:BD:13:EA:85:45"]
       }
     }]
