@@ -194,9 +194,9 @@
     pane.innerHTML='<p style="color:var(--mut);font-size:12px">158) فحص أصالة السكريبت ضد نص مرجعي. 159) 4 هوكات من فكرة القصة. 160) توازن الحوار. 161) مقارنة أرقام مصدرين. 162) تطبيع الأرقام العربية. 163) وضع خفيف للسرعة. 164) قفل درج الأدوات بالسحب أو Esc. 165) فحص وتنسيق JSON. 166) حاسبة أبعاد 9:16. 167) تنضيف روابط بالجملة.</p>'
       +'<textarea id="ogMine" rows="3" style="width:100%" placeholder="سكريبتك…"></textarea><textarea id="ogRef" rows="3" style="width:100%" placeholder="النص المرجعي للمقارنة…"></textarea>'
       +'<button class="iconbtn" id="ogBtn">🔍 افحص الأصالة</button><div id="ogOut" style="margin-top:6px"></div>'
-      +'<hr><input id="hkIn" style="width:100%" placeholder="فكرة القصة في سطر…"><button class="iconbtn" id="hkBtn">🎣 اعمل 4 هوكات</button><div id="hkOut" style="margin-top:6px"></div>'
-      +'<hr><textarea id="dbIn" rows="4" style="width:100%" placeholder="الحوار سطر سطر بصيغة: الاسم: الكلام"></textarea><button class="iconbtn" id="dbBtn">🎭 افحص توازن الحوار</button><div id="dbOut" style="margin-top:6px"></div>'
-      +'<hr><textarea id="scA" rows="3" style="width:100%" placeholder="مصدر أ…"></textarea><textarea id="scB" rows="3" style="width:100%" placeholder="مصدر ب…"></textarea><button class="iconbtn" id="scBtn">🔢 قارن أرقام المصدرين</button><div id="scOut" style="margin-top:6px"></div>'
+      +'<hr><input id="hkIn18" style="width:100%" placeholder="فكرة القصة في سطر…"><button class="iconbtn" id="hkBtn18">🎣 اعمل 4 هوكات</button><div id="hkOut18" style="margin-top:6px"></div>'
+      +'<hr><textarea id="dbIn" rows="4" style="width:100%" placeholder="الحوار سطر سطر بصيغة: الاسم: الكلام"></textarea><button class="iconbtn" id="dbBtn18">🎭 افحص توازن الحوار</button><div id="dbOut18" style="margin-top:6px"></div>'
+      +'<hr><textarea id="scA" rows="3" style="width:100%" placeholder="مصدر أ…"></textarea><textarea id="scB" rows="3" style="width:100%" placeholder="مصدر ب…"></textarea><button class="iconbtn" id="scBtn18">🔢 قارن أرقام المصدرين</button><div id="scOut18" style="margin-top:6px"></div>'
       +'<hr><textarea id="nnIn" rows="3" style="width:100%" placeholder="نص فيه أرقام عربية ١٢٣…"></textarea><button class="iconbtn" id="nnBtn">🔢 طبّع الأرقام</button><div id="nnOut" style="margin-top:6px"></div>'
       +'<hr><button class="iconbtn" id="liteBtn">⚡ الوضع الخفيف: إيقاف</button><div id="liteOut" style="margin-top:6px"></div>'
       +'<hr><textarea id="jsIn" rows="4" style="width:100%" placeholder="الصق JSON…"></textarea><button class="iconbtn" id="jsBtn">🧾 افحص ونسّق JSON</button><div id="jsOut" style="margin-top:6px"></div>'
@@ -210,9 +210,9 @@
     if(r.ok&&copyText&&navigator.clipboard)navigator.clipboard.writeText(copyText);
   }
   if($('ogBtn'))$('ogBtn').onclick=function(){show('ogOut',taOriginality($('ogMine').value,$('ogRef').value));};
-  if($('hkBtn'))$('hkBtn').onclick=function(){var r=taHookVariants($('hkIn').value); show('hkOut',r,r.ok?r.best.text:'');};
-  if($('dbBtn'))$('dbBtn').onclick=function(){show('dbOut',taDialogueBalance($('dbIn').value));};
-  if($('scBtn'))$('scBtn').onclick=function(){show('scOut',taSourceCompare($('scA').value,$('scB').value));};
+  if($('hkBtn18'))$('hkBtn18').onclick=function(){var r=taHookVariants($('hkIn18').value); show('hkOut',r,r.ok?r.best.text:'');};
+  if($('dbBtn18'))$('dbBtn18').onclick=function(){show('dbOut',taDialogueBalance($('dbIn').value));};
+  if($('scBtn18'))$('scBtn18').onclick=function(){show('scOut',taSourceCompare($('scA').value,$('scB').value));};
   if($('nnBtn'))$('nnBtn').onclick=function(){var r=taNormalizeNumbers($('nnIn').value); show('nnOut',r,r.ok?r.text:'');};
   if($('jsBtn'))$('jsBtn').onclick=function(){var r=taJsonTool($('jsIn').value); show('jsOut',r,r.ok?r.pretty:'');};
   if($('asBtn'))$('asBtn').onclick=function(){show('asOut',taAspect($('asW').value,$('asH').value));};

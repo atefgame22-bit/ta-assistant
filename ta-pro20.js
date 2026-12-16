@@ -173,7 +173,7 @@
     var pane=document.createElement('div'); pane.id='ttab-pro20'; pane.style.display='none';
     pane.innerHTML='<p style="color:var(--mut);font-size:12px">168) محاكاة احتفاظ المشاهدين من بنية السكريبت. 169) فحص اتساق اللهجة (مصري/فصحى). 170) فحص أمان رابط قبل فتحه. 171) بناء 3 استعلامات بحث من سؤالك. 172) تقسيم نص طويل لأجزاء آمنة. 173) خطة قصّ الصمت لحد الدقيقة. 174) وضع اليد الواحدة للموبايل.</p>'
       +'<textarea id="rsIn" rows="5" style="width:100%" placeholder="سكريبت الشورت سطر سطر…"></textarea><button class="iconbtn" id="rsBtn">📉 حاكي الاحتفاظ</button><div id="rsOut" style="margin-top:6px"></div>'
-      +'<hr><textarea id="dcIn" rows="4" style="width:100%" placeholder="نص التعليق أو الترجمة…"></textarea><button class="iconbtn" id="dcBtn">🗣️ افحص اللهجة</button><div id="dcOut" style="margin-top:6px"></div>'
+      +'<hr><textarea id="dcIn20" rows="4" style="width:100%" placeholder="نص التعليق أو الترجمة…"></textarea><button class="iconbtn" id="dcBtn20">🗣️ افحص اللهجة</button><div id="dcOut20" style="margin-top:6px"></div>'
       +'<hr><input id="usIn" style="width:100%" placeholder="https://…"><button class="iconbtn" id="usBtn">🔗 افحص أمان الرابط</button><div id="usOut" style="margin-top:6px"></div>'
       +'<hr><input id="qbIn" style="width:100%" placeholder="سؤالك أو موضوع البحث…"><button class="iconbtn" id="qbBtn">🔎 اعمل 3 استعلامات</button><div id="qbOut" style="margin-top:6px"></div>'
       +'<hr><textarea id="csIn" rows="4" style="width:100%" placeholder="نص طويل للتقسيم…"></textarea><button class="iconbtn" id="csBtn">✂️ قسّم النص</button><div id="csOut" style="margin-top:6px"></div>'
@@ -187,7 +187,7 @@
     if(r.ok&&copyText&&navigator.clipboard)navigator.clipboard.writeText(copyText);
   }
   if($('rsBtn'))$('rsBtn').onclick=function(){var r=taRetentionSim($('rsIn').value); show('rsOut',r,r.ok?r.text:'');};
-  if($('dcBtn'))$('dcBtn').onclick=function(){show('dcOut',taDialectCheck($('dcIn').value));};
+  if($('dcBtn20'))$('dcBtn20').onclick=function(){show('dcOut',taDialectCheck($('dcIn20').value));};
   if($('usBtn'))$('usBtn').onclick=function(){show('usOut',taUrlSafety($('usIn').value));};
   if($('qbBtn'))$('qbBtn').onclick=function(){var r=taQueryBuilder($('qbIn').value); show('qbOut',r,r.ok?r.text:'');};
   if($('csBtn'))$('csBtn').onclick=function(){var r=taChunkSplitter($('csIn').value); show('csOut',r,r.ok?r.text:'');};

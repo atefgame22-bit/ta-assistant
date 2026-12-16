@@ -183,7 +183,7 @@
       if (rr && rr.ok) draw(rr.schedules); else errP(b, rr);
     };
     var runDue = el('button', 'ta22btn', '⚡ شغّل المستحق دلوقتي');
-    runDue.onclick = async function () { var rr = await api('/api/search', { action: 'auto_run' }); b.appendChild(el('p', rr && rr.ok ? 'ta22ok' : 'ta22bad', rr && rr.ok ? 'اتنفذ ' + rr.ran.length + ' أتمتة' : (rr && rr.error) || 'فشل')); };
+    runDue.onclick = async function () { var rr = await api('/api/search', { action: 'auto_run' }); b.appendChild(el('p', rr && rr.ok ? 'ta22ok' : 'ta22bad', rr && rr.ok ? 'اتنفذ ' + (Array.isArray(rr.ran) ? rr.ran.length : 0) + ' أتمتة' : (rr && rr.error) || 'فشل')); };
     b.appendChild(list); b.appendChild(el('strong', null, 'أتمتة جديدة')); b.appendChild(type); b.appendChild(title); b.appendChild(hour); b.appendChild(input); b.appendChild(add); b.appendChild(runDue);
   }
 
@@ -237,12 +237,12 @@
         row.appendChild(run); row.appendChild(del); c.appendChild(row); c.appendChild(out); list.appendChild(c);
       });
     }
-    draw(r.scripts || []);
+    draw(Array.isArray(r.scripts) ? r.scripts : []);
     var name = el('input'); name.placeholder = 'اسم السكربت';
     var lang = el('select'); [['javascript', 'JavaScript'], ['python', 'Python']].forEach(function (t) { var o = el('option', null, t[1]); o.value = t[0]; lang.appendChild(o); });
     var code = el('textarea'); code.placeholder = 'الكود هنا…'; code.style.minHeight = '120px'; code.dir = 'ltr';
     var save = el('button', 'ta22btn primary', '💾 احفظ السكربت');
-    save.onclick = async function () { var rr = await api('/api/search', { action: 'scripts_put', script: { name: name.value, lang: lang.value, code: code.value } }); if (rr && rr.ok) draw(rr.scripts); else errP(b, rr); };
+    save.onclick = async function () { var rr = await api('/api/search', { action: 'scripts_put', script: { name: name.value, lang: lang.value, code: code.value } }); if (rr && rr.ok) draw(Array.isArray(rr.scripts) ? rr.scripts : []); else errP(b, rr); };
     b.appendChild(list); b.appendChild(el('strong', null, 'سكربت جديد')); b.appendChild(name); b.appendChild(lang); b.appendChild(code); b.appendChild(save);
     if (r.logs && r.logs.length) { b.appendChild(el('strong', null, 'آخر التشغيلات')); r.logs.slice(0, 5).forEach(function (l) { b.appendChild(el('p', null, (l.ok ? '✓ ' : '✗ ') + l.name + ' — ' + String(l.output || '').slice(0, 120))); }); }
   }
@@ -403,7 +403,7 @@
     var r = await api('/api/search', { action: 'notifications' });
     b.innerHTML = '';
     if (!r || !r.ok) return errP(b, r);
-    if (!r.events.length) { b.appendChild(el('p', null, 'مفيش أحداث نشر أو تنبيهات لسه.')); return; }
+    if (!Array.isArray(r.events) || !r.events.length) { b.appendChild(el('p', null, 'مفيش أحداث نشر أو تنبيهات لسه.')); return; }
     r.events.forEach(function (e) { var c = el('div', 'ta22item'); c.appendChild(el('div', null, e.text)); c.appendChild(el('p', null, e.sender + ' — ' + String(e.at || '').slice(0, 19).replace('T', ' '))); b.appendChild(c); });
   }
 
@@ -503,7 +503,7 @@
     b.innerHTML = '';
     if (!r || !r.ok) return errP(b, r);
     b.appendChild(el('p', null, r.note || ''));
-    r.services.forEach(function (sv) { var c = el('div', 'ta22item'); c.appendChild(el('div', null, (sv.configured ? '🟢 ' : '⚪ ') + sv.name)); c.appendChild(el('p', null, sv.endpoint + (sv.note ? ' — ' + sv.note : ''))); b.appendChild(c); });
+    (Array.isArray(r.services) ? r.services : []).forEach(function (sv) { var c = el('div', 'ta22item'); c.appendChild(el('div', null, (sv.configured ? '🟢 ' : '⚪ ') + sv.name)); c.appendChild(el('p', null, sv.endpoint + (sv.note ? ' — ' + sv.note : ''))); b.appendChild(c); });
     var health = el('button', 'ta22btn primary', '🩺 اختبر الخدمات دلوقتي');
     var out = el('div');
     health.onclick = async function () {
@@ -591,7 +591,7 @@
       var r = await api('/api/search', { action: 'pipeline_run', idea: idea.value });
       out.innerHTML = '';
       if (!r || !r.ok) return errP(out, r);
-      out.appendChild(el('p', 'ta22ok', '✓ الحزمة جاهزة: ' + r.story.title));
+      out.appendChild(el('p', 'ta22ok', '✓ الحزمة جاهزة: ' + ((r.story && r.story.title) || 'قصة جديدة')));
       out.appendChild(el('strong', null, 'السكريبت')); out.appendChild(el('p', null, r.script));
       out.appendChild(el('strong', null, 'التغليف')); out.appendChild(el('p', null, r.pack));
       out.appendChild(el('p', null, r.note || ''));
@@ -614,7 +614,7 @@
     var create = el('button', 'ta22btn primary', '🔴 جهّز بث (خاص)');
     create.onclick = async function () {
       var rr = await api('/api/deploy', { action: 'youtube_live', mode: 'create', title: title.value, scheduledStartTime: when.value ? new Date(when.value).toISOString() : undefined });
-      b.appendChild(el('p', rr && rr.ok ? 'ta22ok' : 'ta22bad', rr && rr.ok ? '✓ اتجهّز: ' + rr.broadcast.title : (rr && (rr.error || rr.note)) || 'فشل'));
+      b.appendChild(el('p', rr && rr.ok ? 'ta22ok' : 'ta22bad', rr && rr.ok ? '✓ اتجهّز: ' + ((rr.broadcast && rr.broadcast.title) || title.value || 'بث خاص') : (rr && (rr.error || rr.note)) || 'فشل'));
     };
     b.appendChild(title); b.appendChild(when); b.appendChild(create);
   }

@@ -95,7 +95,7 @@
     aOut.textContent = 'ببني البرنامج…';
     var r = await api({ action: 'app_gen', desc: aDesc.value });
     if (!r || !r.ok) { aOut.textContent = '⚠️ ' + (r.error || 'فشل'); return; }
-    aOut.textContent = 'بنيت «' + r.app.name + '» — ' + r.app.files.length + ' ملفات، شغال تحت 👇';
+    if (!r.app) { aOut.textContent = '⚠️ البناء ما رجعش برنامج صالح — جرّب وصف أوضح.'; return; } aOut.textContent = 'بنيت «' + r.app.name + '» — ' + (Array.isArray(r.app.files) ? r.app.files.length : 0) + ' ملفات، شغال تحت 👇';
     showApp(r.app, r.preview);
   };
   ap.body.appendChild(aGo);
@@ -181,7 +181,7 @@
   hGo.onclick = async function () {
     var r = await api({ action: 'headers_audit', url: hUrl.value });
     if (!r || !r.ok) { hOut.textContent = '⚠️ ' + (r.error || 'فشل'); return; }
-    hOut.textContent = 'النتيجة: ' + r.audit.score + '/' + r.audit.max + ' (' + r.audit.pct + '%)\n' + r.audit.rows.map(function (x2) { return (x2.ok ? '✅ ' : '❌ ') + x2.label + (x2.value ? ' — ' + x2.value : ''); }).join('\n');
+    r.audit = r.audit || {}; hOut.textContent = 'النتيجة: ' + (r.audit.score || 0) + '/' + (r.audit.max || 0) + ' (' + (r.audit.pct || 0) + '%)\n' + (Array.isArray(r.audit.rows) ? r.audit.rows : []).map(function (x2) { return (x2.ok ? '✅ ' : '❌ ') + x2.label + (x2.value ? ' — ' + x2.value : ''); }).join('\n');
   };
   sp.body.appendChild(hGo);
   var pwIn = field(sp.body, 'جرّب قوة كلمة مرور (ما بتتسجلش)', 'اكتب كلمة للفحص بس'); pwIn.type = 'password';

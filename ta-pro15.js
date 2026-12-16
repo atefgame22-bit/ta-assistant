@@ -152,9 +152,9 @@
       +'<button class="iconbtn" id="fpBtn">✏️ صلّح الترقيم</button><div id="fpOut" style="margin-top:6px"></div>'
       +'<hr><input id="saTotal" type="number" value="60" style="width:100%" placeholder="المدة الكلية بالثواني"><textarea id="saIn" rows="5" style="width:100%" placeholder="المشاهد سطر سطر…"></textarea>'
       +'<button class="iconbtn" id="saBtn">⏱️ وزّع زمن المشاهد</button><div id="saOut" style="margin-top:6px"></div>'
-      +'<hr><button class="iconbtn" id="stBtn">⭐ اعرض المنجّمات</button> <button class="iconbtn" id="stClear">🗑️ امسح الكل</button><div id="stOut" style="margin-top:6px"></div>'
+      +'<hr><button class="iconbtn" id="stBtn15">⭐ اعرض المنجّمات</button> <button class="iconbtn" id="stClear15">🗑️ امسح الكل</button><div id="stOut15" style="margin-top:6px"></div>'
       +'<hr><textarea id="vlIn" rows="5" style="width:100%" placeholder="الصق السكريبت كامل…"></textarea>'
-      +'<button class="iconbtn" id="vlBtn">🎙️ رقّم سطور الصوت</button> <button class="iconbtn" id="vlDl">⬇️ نزّل noura-lines.txt</button><div id="vlOut" style="margin-top:6px"></div>'
+      +'<button class="iconbtn" id="vlBtn15">🎙️ رقّم سطور الصوت</button> <button class="iconbtn" id="vlDl">⬇️ نزّل noura-lines.txt</button><div id="vlOut15" style="margin-top:6px"></div>'
       +'<hr><textarea id="cqIn" rows="4" style="width:100%" placeholder="الصق إجابة فيها أرقام للتحقق منها…"></textarea>'
       +'<button class="iconbtn" id="cqBtn">🔎 اعمل استعلامات تحقق</button><div id="cqOut" style="margin-top:6px"></div>';
     closeBtn.parentNode.insertBefore(pane, closeBtn);
@@ -172,17 +172,17 @@
   function stLoad(){ try{return JSON.parse(localStorage.getItem('zx_stars')||'[]')}catch(e){return[]} }
   function stSave(a){ try{localStorage.setItem('zx_stars',JSON.stringify(a))}catch(e){} }
   function stRender(){
-    var a=stLoad(),o=$('stOut'); if(!o)return;
+    var a=stLoad(),o=$('stOut15'); if(!o)return;
     if(!a.length){o.innerHTML='⭐ مفيش منجّمات لسه — دوس ⭐ على أي إجابة في الشات';return;}
     o.innerHTML=a.map(function(x,i){return '<div style="border:1px solid var(--line);border-radius:10px;padding:8px;margin:6px 0;font-size:12px">'+esc(x.text.slice(0,300))+'<br><button class="iconbtn" data-stcopy="'+i+'">📋 انسخ</button> <button class="iconbtn" data-stdel="'+i+'">🗑️</button></div>'}).join('');
     o.querySelectorAll('[data-stcopy]').forEach(function(b){b.onclick=function(){var a2=stLoad(); if(a2[+b.dataset.stcopy]&&navigator.clipboard)navigator.clipboard.writeText(a2[+b.dataset.stcopy].text);};});
     o.querySelectorAll('[data-stdel]').forEach(function(b){b.onclick=function(){var a2=stLoad(); a2.splice(+b.dataset.stdel,1); stSave(a2); stRender();};});
   }
-  if($('stBtn'))$('stBtn').onclick=stRender;
-  if($('stClear'))$('stClear').onclick=function(){stSave([]);stRender();};
+  if($('stBtn15'))$('stBtn15').onclick=stRender;
+  if($('stClear15'))$('stClear15').onclick=function(){stSave([]);stRender();};
   var vlLast='';
-  if($('vlBtn'))$('vlBtn').onclick=function(){
-    var r=taVoiceLines($('vlIn').value),o=$('vlOut');
+  if($('vlBtn15'))$('vlBtn15').onclick=function(){
+    var r=taVoiceLines($('vlIn').value),o=$('vlOut15');
     o.innerHTML=r.rows.map(esc).join('<br>')+(r.ok?'<pre style="white-space:pre-wrap;font-size:12px">'+esc(r.text)+'</pre>':'');
     if(r.ok){vlLast=r.text; if(navigator.clipboard)navigator.clipboard.writeText(r.text);}
   };

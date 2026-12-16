@@ -353,7 +353,7 @@
     mgo.onclick = async function () {
       out.innerHTML = '<p>بنولّد…</p>';
       var seconds = Math.max(5, Math.min(120, +dur.value || 30));
-      var sr = 44100, off = new OfflineAudioContext(2, sr * seconds, sr);
+      var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC) { out.textContent = '⚠️ المتصفح ده ما بيدعمش توليد الصوت أوفلاين.'; return; } var sr = 44100, off = new OAC(2, sr * seconds, sr);
       var scales = { calm: [261.6, 329.6, 392, 523.3], horror: [110, 116.5, 164.8, 220], sad: [220, 261.6, 329.6, 440], epic: [130.8, 196, 261.6, 392] }[mood.value];
       var master = off.createGain(); master.gain.value = 0.12; master.connect(off.destination);
       scales.forEach(function (f, i) { var o = off.createOscillator(); o.type = mood.value === 'horror' ? 'sawtooth' : 'sine'; o.frequency.value = f; var g = off.createGain(); g.gain.value = 0.25 / (i + 1); var lfo = off.createOscillator(); lfo.frequency.value = 0.1 + i * 0.07; var lg2 = off.createGain(); lg2.gain.value = 0.1; lfo.connect(lg2); lg2.connect(g.gain); o.connect(g); g.connect(master); o.start(); lfo.start(); });
@@ -403,6 +403,7 @@
     if (!r || !r.ok) return errP(b, r);
     var list = el('div');
     function draw(tests) {
+      tests = Array.isArray(tests) ? tests : [];
       list.innerHTML = '';
       tests.forEach(function (t) {
         var c = el('div', 'ta22item');
@@ -428,7 +429,7 @@
     var va = variantFields('النسخة A'), vb = variantFields('النسخة B');
     var verdict = el('input'); verdict.placeholder = 'الحكم (فاضي = تلقائي من CTR)';
     var save = el('button', 'ta22btn primary', '💾 احفظ الاختبار');
-    save.onclick = async function () { var rr = await api('/api/search', { action: 'ab_put', test: { video: video.value, a: va.get(), b: vb.get(), verdict: verdict.value } }); if (rr && rr.ok) draw(rr.tests); else errP(b, rr); };
+    save.onclick = async function () { var rr = await api('/api/search', { action: 'ab_put', test: { video: video.value, a: va.get(), b: vb.get(), verdict: verdict.value } }); if (rr && rr.ok) draw(Array.isArray(rr.tests) ? rr.tests : []); else errP(b, rr); };
     b.appendChild(list); b.appendChild(el('strong', null, 'اختبار جديد')); b.appendChild(video); b.appendChild(va.wrap); b.appendChild(vb.wrap); b.appendChild(verdict); b.appendChild(save);
   }
 
@@ -445,7 +446,7 @@
       if (r && r.ok) {
         var sug = await api('/api/search', { action: 'retention_suggest', points: r.points, title: title.value });
         out.innerHTML = '';
-        if (sug && sug.ok) { out.appendChild(el('p', 'ta22ok', 'بداية ' + sug.summary.startWatch + '% — نهاية ' + sug.summary.endWatch + '% — متوسط ' + sug.summary.avgWatch + '%')); sug.summary.dropoffs.forEach(function (d) { out.appendChild(el('p', 'ta22bad', 'هبوط عند ' + d.at + '% من الفيديو (−' + d.drop + '%)')); }); out.appendChild(el('p', null, sug.suggestions)); }
+        if (sug && sug.ok) { out.appendChild(el('p', 'ta22ok', 'بداية ' + ((sug.summary && sug.summary.startWatch) || 0) + '% — نهاية ' + ((sug.summary && sug.summary.endWatch) || 0) + '% — متوسط ' + ((sug.summary && sug.summary.avgWatch) || 0) + '%')); (sug.summary && Array.isArray(sug.summary.dropoffs) ? sug.summary.dropoffs : []).forEach(function (d) { out.appendChild(el('p', 'ta22bad', 'هبوط عند ' + d.at + '% من الفيديو (−' + d.drop + '%)')); }); out.appendChild(el('p', null, sug.suggestions)); }
       } else { out.innerHTML = ''; out.appendChild(el('p', null, (r && r.note) || 'مش مربوط — استخدم الإدخال اليدوي تحت.')); }
     };
     b.appendChild(vid); b.appendChild(title); b.appendChild(go); b.appendChild(out);
@@ -717,7 +718,7 @@
     b.appendChild(el('strong', null, '📧 تحليل إيميل تعاون'));
     var email = el('textarea'); email.placeholder = 'الصق الإيميل…';
     var ep = el('button', 'ta22btn', '📧 حلّل واحفظ في العملاء');
-    ep.onclick = async function () { out.innerHTML = '<p>بنحلّل…</p>'; var r = await api('/api/search', { action: 'email_parse', text: email.value }); out.innerHTML = ''; if (!r || !r.ok) return errP(out, r); out.appendChild(el('p', null, r.lead.name + ' — ' + r.lead.offer + ' — ' + r.lead.contact + ' — موعد: ' + r.lead.deadline + ' — ميزانية: ' + r.lead.budget)); var save = el('button', 'ta22btn primary', '💾 احفظ كعميل'); save.onclick = async function () { var rr = await api('/api/search', { action: 'crm_put', client: { name: r.lead.name, contact: r.lead.contact, project: r.lead.offer, status: 'lead', notes: 'موعد: ' + r.lead.deadline + ' | ميزانية: ' + r.lead.budget } }); out.appendChild(el('p', rr && rr.ok ? 'ta22ok' : 'ta22bad', rr && rr.ok ? '✓ اتحفظ في «عملائي»' : 'فشل')); }; out.appendChild(save); };
+    ep.onclick = async function () { out.innerHTML = '<p>بنحلّل…</p>'; var r = await api('/api/search', { action: 'email_parse', text: email.value }); out.innerHTML = ''; if (!r || !r.ok) return errP(out, r); r.lead = r.lead || {}; out.appendChild(el('p', null, (r.lead.name || 'عميل') + ' — ' + (r.lead.offer || '') + ' — ' + (r.lead.contact || '') + ' — موعد: ' + (r.lead.deadline || '—') + ' — ميزانية: ' + (r.lead.budget || '—'))); var save = el('button', 'ta22btn primary', '💾 احفظ كعميل'); save.onclick = async function () { var rr = await api('/api/search', { action: 'crm_put', client: { name: r.lead.name, contact: r.lead.contact, project: r.lead.offer, status: 'lead', notes: 'موعد: ' + r.lead.deadline + ' | ميزانية: ' + r.lead.budget } }); out.appendChild(el('p', rr && rr.ok ? 'ta22ok' : 'ta22bad', rr && rr.ok ? '✓ اتحفظ في «عملائي»' : 'فشل')); }; out.appendChild(save); };
     b.appendChild(email); b.appendChild(ep); b.appendChild(out);
   }
 
@@ -768,7 +769,7 @@
     var ntitle = el('input'); ntitle.placeholder = 'العنوان الجديد';
     var approval = el('input'); approval.placeholder = 'كلمة تيفا المسجلة (إلزامي)';
     var edit = el('button', 'ta22btn', '✏️ طبّق التعديل');
-    edit.onclick = async function () { var r = await api('/api/deploy', { action: 'yt_metadata_edit', videoId: vid.value, title: ntitle.value, tevaApproval: approval.value }); out.innerHTML = ''; if (r && r.ok) out.appendChild(el('p', 'ta22ok', '✓ اتعدّل واتسجل: ' + r.log.old.title + ' ← ' + r.log.new.title)); else errP(out, r); };
+    edit.onclick = async function () { var r = await api('/api/deploy', { action: 'yt_metadata_edit', videoId: vid.value, title: ntitle.value, tevaApproval: approval.value }); out.innerHTML = ''; if (r && r.ok) out.appendChild(el('p', 'ta22ok', '✓ اتعدّل واتسجل: ' + ((r.log && r.log.old && r.log.old.title) || '') + ' ← ' + ((r.log && r.log.new && r.log.new.title) || ''))); else errP(out, r); };
     b.appendChild(vid); b.appendChild(ntitle); b.appendChild(approval); b.appendChild(edit); b.appendChild(out);
     b.appendChild(el('strong', null, '🔎 بحث القصص وRSS'));
     b.appendChild(copyBtn(location.origin + '/search.html', '🔗 صفحة البحث العامة'));
@@ -844,7 +845,7 @@
     b.appendChild(el('strong', null, '🔒 هيدرز الأمان'));
     var hurl = el('input'); hurl.value = 'https://zx-assistant-thigo3.vercel.app'; hurl.dir = 'ltr';
     var hBtn = el('button', 'ta22btn', '🔒 افحص الهيدرز');
-    hBtn.onclick = async function () { out.innerHTML = '<p>بنفحص…</p>'; var r = await api('/api/search', { action: 'headers_check', url: hurl.value }); out.innerHTML = ''; if (r && r.ok) { out.appendChild(el('p', 'ta22ok', 'النتيجة: ' + r.score)); r.checks.forEach(function (c) { out.appendChild(el('p', c.pass ? 'ta22ok' : 'ta22bad', (c.pass ? '✓ ' : '✗ ') + c.header)); }); } else errP(out, r); };
+    hBtn.onclick = async function () { out.innerHTML = '<p>بنفحص…</p>'; var r = await api('/api/search', { action: 'headers_check', url: hurl.value }); out.innerHTML = ''; if (r && r.ok) { out.appendChild(el('p', 'ta22ok', 'النتيجة: ' + r.score)); (Array.isArray(r.checks) ? r.checks : []).forEach(function (c) { out.appendChild(el('p', c.pass ? 'ta22ok' : 'ta22bad', (c.pass ? '✓ ' : '✗ ') + c.header)); }); } else errP(out, r); };
     b.appendChild(hurl); b.appendChild(hBtn);
     b.appendChild(el('strong', null, '🧬 ثغرات التبعيات وبوابة النشر'));
     var vuln = el('button', 'ta22btn', '🧬 افحص الثغرات');
@@ -875,7 +876,7 @@
     var nm = document.getElementById('ta23numbersBody');
     if (nm && !document.getElementById('ta24pdfBtn')) {
       var pdf = el('button', 'ta22btn', '🖨️ تقرير PDF'); pdf.id = 'ta24pdfBtn';
-      pdf.onclick = async function () { var r = await api('/api/search', { action: 'weekly_report' }); if (!r || !r.ok) return; var w = window.open('', '_blank'); w.document.write('<html dir="rtl"><head><meta charset="utf-8"><title>تقرير بطاطس الأسبوعي</title><style>body{font-family:Arial;padding:30px;white-space:pre-wrap}</style></head><body>' + String(r.report).replace(/</g, '&lt;') + '</body></html>'); w.document.close(); w.print(); };
+      pdf.onclick = async function () { var r = await api('/api/search', { action: 'weekly_report' }); if (!r || !r.ok) return; var w = window.open('', '_blank'); if (!w) { var _a = document.createElement('a'); _a.href = URL.createObjectURL(new Blob([String(r.report)], { type: 'text/plain;charset=utf-8' })); _a.download = 'weekly-report.txt'; _a.click(); return; } w.document.write('<html dir="rtl"><head><meta charset="utf-8"><title>تقرير بطاطس الأسبوعي</title><style>body{font-family:Arial;padding:30px;white-space:pre-wrap}</style></head><body>' + String(r.report).replace(/</g, '&lt;') + '</body></html>'); w.document.close(); if (w.print) w.print(); };
       nm.appendChild(pdf);
       var sh = el('button', 'ta22btn', '📊 التقرير إلى Sheets');
       sh.onclick = async function () { var r = await api('/api/search', { action: 'weekly_report' }); if (!r || !r.ok) return; var rows = String(r.report).split('\n').map(function (ln) { return [ln]; }); var rr = await api('/api/deploy', { action: 'sheets_sync', rows: rows }); nm.appendChild(el('p', rr && rr.ok ? 'ta22ok' : 'ta22bad', rr && rr.ok ? '✓ اتزامن' : (rr && rr.note) || 'فشل')); };

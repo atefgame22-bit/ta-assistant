@@ -55,6 +55,7 @@
     var r = await api({ action: 'setup_status' });
     statusBox.innerHTML = '';
     if (!r.ok) return errP(statusBox, r);
+    r.vapid = r.vapid || {}; r.telegram = r.telegram || {}; r.ga4 = r.ga4 || {}; r.google = r.google || {};
     statusBox.appendChild(statusRow('إشعارات الهاتف (VAPID)', r.vapid.configured, r.vapid.configured ? 'المفاتيح جاهزة على السيرفر' : 'هتتولد وتتحفظ تلقائيًا'));
     statusBox.appendChild(statusRow('تيليجرام', r.telegram.tokenSet && r.telegram.chatKnown, !r.telegram.tokenSet ? 'التوكن مش مضبوط' : r.telegram.chatKnown ? 'المحادثة معروفة' : 'هيتكتشف رقم المحادثة ويتبعت اختبار'));
     statusBox.appendChild(statusRow('تحليلات GA4/GTM', r.ga4.saved, r.ga4.saved ? 'محفوظة: ' + [r.ga4.ga4Id, r.ga4.gtmId].filter(Boolean).join(' · ') : 'الصق الرقم تحت'));

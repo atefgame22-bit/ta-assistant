@@ -564,6 +564,7 @@
     loadProjects().forEach(function (p) {
       var b = el('button', 'ta22btn', (project && p.id === project.id ? '✅ ' : '') + p.name);
       b.onclick = function () {
+        if (!pendingBrief) { render(); return; }
         projects = L.applyBrief(loadProjects(), p.id, pendingBrief);
         saveProjects();
         chatSay('🔗 ربطت ملف «' + pendingBrief.fileName + '» بمشروع «' + p.name + '» وسجلت مهامه في اللي فاضل.\n' + L.statusText(projects.filter(function (q) { return q.id === p.id; })[0]));

@@ -86,7 +86,7 @@
       +'<hr><input id="luIn" placeholder="LUFS المقاس (مثال: -18.5)" style="width:100%"><input id="tpIn" placeholder="True Peak (مثال: -2.0)" style="width:100%">'
       +'<button class="iconbtn" id="luBtn">🔊 افحص الصوت</button><div id="luOut" style="margin-top:6px"></div>'
       +'<hr><input id="trDur" placeholder="مدة الكليب بالثواني" style="width:100%"><input id="trStart" placeholder="بداية القص بالثواني" style="width:100%"><input id="trTgt" placeholder="المدة المطلوبة بالثواني" style="width:100%">'
-      +'<button class="iconbtn" id="trBtn">✂️ احسب القص</button><div id="trOut" style="margin-top:6px"></div>'
+      +'<button class="iconbtn" id="trBtn11">✂️ احسب القص</button><div id="trOut11" style="margin-top:6px"></div>'
       +'<hr><textarea id="ncIn" rows="4" style="width:100%" placeholder="الصق مسودة رد أو سكريبت فيها أرقام…"></textarea>'
       +'<button class="iconbtn" id="ncBtn">🔢 افحص الأرقام</button><div id="ncOut" style="margin-top:6px"></div>';
     closeBtn.parentNode.insertBefore(pane, closeBtn);
@@ -118,8 +118,8 @@
     o.innerHTML=(r.ok?'<b>'+r.score+'/10</b><br>':'')+r.rows.join('<br>')+(r.cmd?'<br><code style="direction:ltr;display:block;font-size:11px">'+esc(r.cmd)+'</code>':'');
     if(r.cmd&&navigator.clipboard)navigator.clipboard.writeText(r.cmd);
   };
-  if($('trBtn'))$('trBtn').onclick=function(){
-    var r=taTrim($('trDur').value,$('trStart').value,$('trTgt').value), o=$('trOut');
+  if($('trBtn11'))$('trBtn11').onclick=function(){
+    var r=taTrim($('trDur').value,$('trStart').value,$('trTgt').value), o=$('trOut11');
     o.innerHTML=r.rows.join('<br>')+(r.cmd?'<br><code style="direction:ltr;display:block;font-size:11px">'+esc(r.cmd)+'</code>':'');
     if(r.cmd&&navigator.clipboard)navigator.clipboard.writeText(r.cmd);
   };

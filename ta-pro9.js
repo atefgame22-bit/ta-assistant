@@ -81,20 +81,20 @@
   if(closeBtn && !$('ttab-pro9')){
     var pane=document.createElement('div'); pane.id='ttab-pro9'; pane.style.display='none';
     pane.innerHTML='<p style="color:var(--mut);font-size:12px">109) مقارن عناوين A/B: قيّم عنوانين واعرف مين يكسب وليه. 110) قرار الجزء التاني: مشاهدات وتفاعل واحتفاظ → جزء تاني ولا قصة جديدة. 111) مولّد سؤال مثبّت: 4 أسئلة تعليقات مرتبة بالنقاط. 115) فاحص فصول الفيديو الطويل: 00:00 أولًا، 3 فصول على الأقل، وكل فصل 10 ثوانٍ أو أكثر.</p>'
-      +'<input id="abA" placeholder="العنوان A" style="width:100%"><input id="abB" placeholder="العنوان B" style="width:100%">'
-      +'<button class="iconbtn" id="abBtn">🏆 قارن العناوين</button><div id="abOut" style="margin-top:6px"></div>'
+      +'<input id="abA9" placeholder="العنوان A" style="width:100%"><input id="abB9" placeholder="العنوان B" style="width:100%">'
+      +'<button class="iconbtn" id="abBtn9">🏆 قارن العناوين</button><div id="abOut9" style="margin-top:6px"></div>'
       +'<hr><input id="p2Views" type="number" placeholder="المشاهدات" style="width:48%"> <input id="p2Likes" type="number" placeholder="اللايكات" style="width:48%">'
       +'<input id="p2Comments" type="number" placeholder="التعليقات" style="width:48%"> <input id="p2Ret" type="number" placeholder="متوسط الاحتفاظ %" style="width:48%">'
       +'<input id="p2Hours" type="number" placeholder="ساعات من النشر" style="width:100%">'
       +'<button class="iconbtn" id="p2Btn">🎬 جزء تاني ولا قصة جديدة؟</button><div id="p2Out" style="margin-top:6px"></div>'
       +'<hr><input id="pqTopic" placeholder="موضوع القصة (مثال: بيع الكشكول)" style="width:100%"><input id="pqHero" placeholder="اسم البطل (مثال: عم رزق)" style="width:100%">'
       +'<button class="iconbtn" id="pqBtn">📌 ولّد أسئلة مثبّتة</button><div id="pqOut" style="margin-top:6px"></div>'
-      +'<hr><textarea id="chIn" rows="5" style="width:100%" placeholder="00:00 البداية&#10;01:30 الحادثة&#10;04:00 المواجهة"></textarea>'
-      +'<button class="iconbtn" id="chBtn">📑 افحص الفصول</button><div id="chOut" style="margin-top:6px"></div>';
+      +'<hr><textarea id="chIn9" rows="5" style="width:100%" placeholder="00:00 البداية&#10;01:30 الحادثة&#10;04:00 المواجهة"></textarea>'
+      +'<button class="iconbtn" id="chBtn9">📑 افحص الفصول</button><div id="chOut9" style="margin-top:6px"></div>';
     closeBtn.parentNode.insertBefore(pane, closeBtn);
   }
-  if($('abBtn'))$('abBtn').onclick=function(){
-    var a=($('abA').value||'').trim(), b=($('abB').value||'').trim(), o=$('abOut');
+  if($('abBtn9'))$('abBtn9').onclick=function(){
+    var a=($('abA9').value||'').trim(), b=($('abB9').value||'').trim(), o=$('abOut9');
     if(a.length<5||b.length<5){o.textContent='اكتب العنوانين الأول (5 حروف على الأقل لكل واحد).';return;}
     var r=taTitleAB(a,b);
     o.innerHTML='<b>'+r.winner+'</b> (فرق '+r.diff+'/10)<br><b>A: '+r.a.score+'/10</b><br>'+r.a.rows.join('<br>')+'<br><b>B: '+r.b.score+'/10</b><br>'+r.b.rows.join('<br>');
@@ -109,8 +109,8 @@
     if(navigator.clipboard)navigator.clipboard.writeText(r[0].q);
     o.innerHTML=r.map(function(x){return '<b>'+x.score+'/10</b> '+esc(x.q)}).join('<br>')+'<br>اتنسخ الأعلى نقاطًا — الصقه كتعليق مثبّت.';
   };
-  if($('chBtn'))$('chBtn').onclick=function(){
-    var lines=($('chIn').value||'').split(/\n+/), o=$('chOut');
+  if($('chBtn9'))$('chBtn9').onclick=function(){
+    var lines=($('chIn9').value||'').split(/\n+/), o=$('chOut9');
     var r=taChapters(lines);
     if(r.ok&&navigator.clipboard)navigator.clipboard.writeText(r.block);
     o.innerHTML=(r.ok?'✅ الفصول سليمة — اتنسخت كتلة الوصف جاهزة.':'❌ في مشاكل:<br>'+r.errors.map(esc).join('<br>'))+(r.rows.length?'<br><pre style="white-space:pre-wrap">'+esc(r.block)+'</pre>':'');

@@ -105,26 +105,26 @@
     var pane=document.createElement('div'); pane.id='ttab-pro13'; pane.style.display='none';
     pane.innerHTML='<p style="color:var(--mut);font-size:12px">137) موجز نقاش للفريق. 138) فاحص ثقة المصادر. 139) ماسح مخاطر الاحتفاظ سطر سطر. 140) حزمة وصف + هاشتاجات + إفصاح AI. 141) منظّف روابط التتبع. 142) سجل مسودات الشات. 143) إجابات محفوظة + زرار «راجع إجابتك».</p>'
       +'<input id="dbTopic" placeholder="موضوع النقاش" style="width:100%"><input id="dbQ" placeholder="السؤال الأساسي" style="width:100%"><input id="dbNeeds" placeholder="اللي محتاجه عشان تكمل (اختياري)" style="width:100%">'
-      +'<button class="iconbtn" id="dbBtn">💬 اعمل موجز نقاش</button><div id="dbOut" style="margin-top:6px"></div>'
+      +'<button class="iconbtn" id="dbBtn13">💬 اعمل موجز نقاش</button><div id="dbOut13" style="margin-top:6px"></div>'
       +'<hr><input id="stUrl" placeholder="رابط المصدر https" style="width:100%"><textarea id="stText" rows="3" style="width:100%" placeholder="الصق نص المصدر أو مقتطف منه…"></textarea>'
-      +'<button class="iconbtn" id="stBtn">🛡️ افحص ثقة المصدر</button><div id="stOut" style="margin-top:6px"></div>'
+      +'<button class="iconbtn" id="stBtn13">🛡️ افحص ثقة المصدر</button><div id="stOut13" style="margin-top:6px"></div>'
       +'<hr><textarea id="rrIn" rows="4" style="width:100%" placeholder="الصق السكريبت سطر سطر…"></textarea>'
       +'<button class="iconbtn" id="rrBtn">📉 امسح مخاطر الاحتفاظ</button><div id="rrOut" style="margin-top:6px"></div>'
       +'<hr><input id="dpTitle" placeholder="عنوان الشورت" style="width:100%"><input id="dpGenre" placeholder="النوع (رعب/حب/أكشن/حكاية)" style="width:100%">'
       +'<button class="iconbtn" id="dpBtn">📝 اعمل حزمة الوصف</button><div id="dpOut" style="margin-top:6px"></div>'
-      +'<hr><input id="clIn" placeholder="رابط مليان باراميترات تتبع…" style="width:100%">'
-      +'<button class="iconbtn" id="clBtn">🧹 نضّف الرابط</button><div id="clOut" style="margin-top:6px"></div>'
-      +'<hr><button class="iconbtn" id="drBtn">🗂️ اعرض مسوداتي</button><div id="drOut" style="margin-top:6px"></div>'
+      +'<hr><input id="clIn13" placeholder="رابط مليان باراميترات تتبع…" style="width:100%">'
+      +'<button class="iconbtn" id="clBtn13">🧹 نضّف الرابط</button><div id="clOut13" style="margin-top:6px"></div>'
+      +'<hr><button class="iconbtn" id="drBtn13">🗂️ اعرض مسوداتي</button><div id="drOut13" style="margin-top:6px"></div>'
       +'<hr><button class="iconbtn" id="svBtn">⭐ احفظ آخر إجابة</button><div id="svOut" style="margin-top:6px"></div>';
     closeBtn.parentNode.insertBefore(pane, closeBtn);
   }
-  if($('dbBtn'))$('dbBtn').onclick=function(){
-    var r=taDiscussionBrief($('dbTopic').value,$('dbQ').value,$('dbNeeds').value),o=$('dbOut');
+  if($('dbBtn13'))$('dbBtn13').onclick=function(){
+    var r=taDiscussionBrief($('dbTopic').value,$('dbQ').value,$('dbNeeds').value),o=$('dbOut13');
     o.innerHTML=r.rows.map(esc).join('<br>')+(r.ok?'<pre style="white-space:pre-wrap;font-size:12px">'+esc(r.text)+'</pre>':'');
     if(r.ok&&navigator.clipboard)navigator.clipboard.writeText(r.text);
   };
-  if($('stBtn'))$('stBtn').onclick=function(){
-    var r=taSourceTrust($('stUrl').value,$('stText').value),o=$('stOut');
+  if($('stBtn13'))$('stBtn13').onclick=function(){
+    var r=taSourceTrust($('stUrl').value,$('stText').value),o=$('stOut13');
     o.innerHTML=(r.ok?'<b>'+r.score+'/10</b><br>':'')+r.rows.map(esc).join('<br>');
   };
   if($('rrBtn'))$('rrBtn').onclick=function(){
@@ -136,21 +136,21 @@
     o.innerHTML=r.rows.map(esc).join('<br>')+(r.ok?'<pre style="white-space:pre-wrap;font-size:12px">'+esc(r.text)+'</pre>':'');
     if(r.ok&&navigator.clipboard)navigator.clipboard.writeText(r.text);
   };
-  if($('clBtn'))$('clBtn').onclick=function(){
-    var r=taCleanLink($('clIn').value),o=$('clOut');
+  if($('clBtn13'))$('clBtn13').onclick=function(){
+    var r=taCleanLink($('clIn13').value),o=$('clOut13');
     o.innerHTML=r.rows.map(esc).join('<br>');
     if(r.ok&&navigator.clipboard)navigator.clipboard.writeText(r.clean);
   };
   // 142) draft history: auto-save composer drafts (>=20 chars) every 20s when changed
   function drLoad(){try{return JSON.parse(localStorage.getItem('zx_drafts')||'[]')}catch(e){return[]}}
   function drShow(){
-    var o=$('drOut'); if(!o)return;
+    var o=$('drOut13'); if(!o)return;
     var list=drLoad();
     if(!list.length){o.innerHTML='مفيش مسودات محفوظة لسه — اكتب رسالة طويلة وهتتحفظ لوحدها.';return;}
     o.innerHTML='<b>'+list.length+' مسودة</b><br>'+list.map(function(x,i){return (i+1)+'. '+esc(x.slice(0,60))+'… <button class="iconbtn" data-dr="'+i+'" style="padding:2px 8px">استرجع</button>'}).join('<br>');
     o.querySelectorAll('[data-dr]').forEach(function(b){b.onclick=function(){var inp=$('input'); if(inp){inp.value=drLoad()[parseInt(b.dataset.dr,10)]||''; inp.focus(); inp.dispatchEvent(new Event('input',{bubbles:true}));}};});
   }
-  if($('drBtn'))$('drBtn').onclick=drShow;
+  if($('drBtn13'))$('drBtn13').onclick=drShow;
   var lastDraft='';
   setInterval(function(){
     var inp=$('input'); if(!inp)return;

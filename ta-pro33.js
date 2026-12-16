@@ -148,7 +148,7 @@
     var r = await api({ action: 'meta_ab_get' });
     if (!r || !r.ok) return err(mList, r);
     mList.innerHTML = '';
-    (r.tests || []).forEach(function (t) {
+    (Array.isArray(r.tests) ? r.tests : []).forEach(function (t) {
       var c = el('div', 'ta22item');
       c.appendChild(el('div', null, t.video + ' [' + t.platform + '] — تبديل: ' + t.swap.status));
       c.appendChild(el('p', null, 'A: ' + t.a.title + ' | CTR ' + t.a.ctr + '% | ظهور ' + t.a.impressions));
@@ -162,7 +162,7 @@
       row.appendChild(ap); row.appendChild(ord); row.appendChild(ordH); row.appendChild(ap2);
       c.appendChild(row); mList.appendChild(c);
     });
-    if (!(r.tests || []).length) mList.textContent = 'مفيش اختبارات A/B لسه.';
+    if (!Array.isArray(r.tests) || !r.tests.length) mList.textContent = 'مفيش اختبارات A/B لسه.';
   }
   var mSave = el('button', 'ta22btn primary', '💾 احفظ الاختبار'); mSave.style.cssText = 'width:100%;margin-top:8px';
   mSave.onclick = async function () {
@@ -200,7 +200,7 @@
   gGo.onclick = async function () {
     var r = await api({ action: 'packaging_variants', hero: gHero.value, incident: gInc.value, twist: gTwist.value });
     if (!r || !r.ok) return err(gOut, r);
-    var v = r.variants;
+    var v = r.variants || {}; v.titles = Array.isArray(v.titles) ? v.titles : [];
     gOut.textContent = v.titles.map(function (t, i) { return (i + 1) + ') [' + t.score + '/10] ' + t.title + '\n   ' + t.notes.join('؛ '); }).join('\n') +
       '\n\nالوصف:\n' + v.description + '\n\nالسؤال المثبّت: ' + v.pinnedQuestion + '\nنص المصغرة: ' + v.thumbText;
   };
@@ -221,7 +221,7 @@
   var hCode = field(hp.body, 'الكود الجديد كاملًا', '// ta-pro33-v2 …', true); hCode.dir = 'ltr'; hCode.style.minHeight = '120px';
   var hOut = outBox(hp.body);
   var hGo = el('button', 'ta22btn primary', '🚀 اشحن التحسين'); hGo.style.cssText = 'width:100%';
-  hGo.onclick = async function () { var r = await api({ action: 'selfship', file: hFile.value.trim(), content: hCode.value, note: hNote.value }); hOut.textContent = r && r.ok ? ('اتشحنت ✓ بصمة ' + r.md5.slice(0, 8) + ' — فحص الصحة شغال، والتراجع تلقائي لو فشل.') : ('⚠️ ' + (r.error || 'فشل')); renderShip(); };
+  hGo.onclick = async function () { var r = await api({ action: 'selfship', file: hFile.value.trim(), content: hCode.value, note: hNote.value }); hOut.textContent = r && r.ok ? ('اتشحنت ✓ بصمة ' + String(r.md5 || '').slice(0, 8) + ' — فحص الصحة شغال، والتراجع تلقائي لو فشل.') : ('⚠️ ' + (r.error || 'فشل')); renderShip(); };
   hp.body.appendChild(hGo);
   var hHealth = el('button', 'ta22btn', '🩺 افحص الصحة دلوقتي');
   hHealth.onclick = async function () { var r = await api({ action: 'selfship_health' }); hOut.textContent = r ? ('الحالة: ' + (r.status || r.error || '؟') + (r.why ? ' — ' + r.why : '')) : 'فشل'; renderShip(); };
@@ -231,7 +231,7 @@
     var r = await api({ action: 'selfship_status' });
     if (!r || !r.ok) return;
     hLog.textContent = (r.pending ? '⏳ شحنة معلقة: ' + r.pending.file + ' — ' + (r.pending.note || '') + '\n' : 'مفيش شحنات معلقة.\n') +
-      (r.log || []).map(function (x) { return '• ' + String(x.at || '').slice(0, 16).replace('T', ' ') + ' — ' + x.file + ' — ' + x.result + (x.note ? ' — ' + x.note : ''); }).join('\n');
+      (Array.isArray(r.log) ? r.log : []).map(function (x) { return '• ' + String(x.at || '').slice(0, 16).replace('T', ' ') + ' — ' + x.file + ' — ' + x.result + (x.note ? ' — ' + x.note : ''); }).join('\n');
   }
 
   // ---------- 5) site bundle ----------

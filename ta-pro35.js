@@ -199,7 +199,7 @@
     var s = await api({ action: 'game_scores_get' }).catch(function () { return null; });
     if (s && s.ok) {
       board.textContent = '🏆 لوحة الصدارة:\n' + GAMES_UI.map(function (g) {
-        var rows = (s.boards[g.id] || []).slice(0, 3).map(function (x2, i) { return (i + 1) + '. ' + x2.player + ' — ' + x2.score; }).join(' | ') || 'لسه مفيش نقاط';
+        var rows = (Array.isArray((s.boards || {})[g.id]) ? s.boards[g.id] : []).slice(0, 3).map(function (x2, i) { return (i + 1) + '. ' + x2.player + ' — ' + x2.score; }).join(' | ') || 'لسه مفيش نقاط';
         return g.name + ': ' + rows;
       }).join('\n');
     }

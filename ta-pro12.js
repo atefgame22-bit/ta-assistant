@@ -116,8 +116,8 @@
       +'<button class="iconbtn" id="ctBtn">🧩 افحص الاستمرارية</button><div id="ctOut" style="margin-top:6px"></div>'
       +'<hr><input id="lpFirst" placeholder="أول سطر في الشورت" style="width:100%"><input id="lpLast" placeholder="آخر سطر في الشورت" style="width:100%">'
       +'<button class="iconbtn" id="lpBtn">🔁 افحص اللوب</button><div id="lpOut" style="margin-top:6px"></div>'
-      +'<hr><textarea id="pcIn" rows="4" style="width:100%" placeholder="سطور الصوت، كل سطر في خط…"></textarea>'
-      +'<button class="iconbtn" id="pcBtn">🎙️ احسب الإيقاع</button><div id="pcOut" style="margin-top:6px"></div>'
+      +'<hr><textarea id="pcIn12" rows="4" style="width:100%" placeholder="سطور الصوت، كل سطر في خط…"></textarea>'
+      +'<button class="iconbtn" id="pcBtn12">🎙️ احسب الإيقاع</button><div id="pcOut12" style="margin-top:6px"></div>'
       +'<hr><textarea id="cbIn" rows="3" style="width:100%" placeholder="نص الترجمة المحروقة…"></textarea>'
       +'<button class="iconbtn" id="cbBtn">💬 كسّر السطور</button><div id="cbOut" style="margin-top:6px"></div>'
       +'<hr><select id="paPlat" style="width:100%"><option value="youtube">يوتيوب شورتس</option><option value="facebook">فيسبوك ريلز</option><option value="tiktok">تيك توك</option><option value="instagram">إنستجرام</option></select><input id="paHour" placeholder="الساعة بتوقيت القاهرة (0-23)" style="width:100%">'
@@ -134,8 +134,8 @@
     var r=taLoopCheck($('lpFirst').value,$('lpLast').value),o=$('lpOut');
     o.innerHTML=(r.ok?'<b>'+r.score+'/10</b><br>':'')+r.rows.map(esc).join('<br>');
   };
-  if($('pcBtn'))$('pcBtn').onclick=function(){
-    var r=taPacing($('pcIn').value),o=$('pcOut');
+  if($('pcBtn12'))$('pcBtn12').onclick=function(){
+    var r=taPacing($('pcIn12').value),o=$('pcOut12');
     o.innerHTML=r.rows.map(esc).join('<br>')+(r.ok?'<br><span style="color:var(--mut)">'+esc(r.detail.join(' · '))+'</span>':'');
   };
   if($('cbBtn'))$('cbBtn').onclick=function(){

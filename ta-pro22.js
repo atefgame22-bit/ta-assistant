@@ -143,7 +143,7 @@
   async function renderTranslate() {
     var b = trP.body; b.innerHTML = '';
     var g = await api('/api/search', { action: 'glossary_get' });
-    trState.glossary = (g && g.glossary) || [];
+    trState.glossary = (g && Array.isArray(g.glossary)) ? g.glossary : [];
     b.appendChild(el('p', null, 'ترجمة عربي↔إنجليزي وفصحى↔مصري بـGemini، مع مصطلحات ثابتة بتتطبق تلقائيًا (' + trState.glossary.length + ' مصطلح محفوظ).'));
     var row = el('div', 'ta22row');
     var from = el('select'), to = el('select');
@@ -185,7 +185,7 @@
     var gbtn = el('button', 'ta22btn', 'حفظ المصطلح');
     gbtn.onclick = async function () {
       var r = await api('/api/search', { action: 'glossary_put', add: [{ from: gf.value.trim(), to: gt.value.trim() }] });
-      if (r && r.ok) { trState.glossary = r.glossary; gbtn.textContent = '✓ اتحفظ (' + r.glossary.length + ')'; }
+      if (r && r.ok) { trState.glossary = Array.isArray(r.glossary) ? r.glossary : []; gbtn.textContent = '✓ اتحفظ (' + trState.glossary.length + ')'; }
     };
     gl.appendChild(gf); gl.appendChild(gt); gl.appendChild(gbtn);
     b.appendChild(gl);

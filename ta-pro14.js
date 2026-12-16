@@ -119,26 +119,26 @@
   if(closeBtn && !$('ttab-pro14')){
     var pane=document.createElement('div'); pane.id='ttab-pro14'; pane.style.display='none';
     pane.innerHTML='<p style="color:var(--mut);font-size:12px">144) محفّز هاشتاجات. 145) فاحص وقفات النطق. 146) مولّد اسم ملف + رسالة تسليم. 147) ملخص تصفح سريع. 148) خطة اليوم 5+1. 149) عدّاد مساحة + تنظيف. 150) نسخ بنقرتين على أي إجابة.</p>'
-      +'<textarea id="htIn" rows="2" style="width:100%" placeholder="#بطاطس #حكايات #قصص…"></textarea>'
-      +'<button class="iconbtn" id="htBtn">🏷️ حسّن الهاشتاجات</button><div id="htOut" style="margin-top:6px"></div>'
-      +'<hr><textarea id="tpIn" rows="4" style="width:100%" placeholder="الصق سطور الصوت سطر سطر…"></textarea>'
+      +'<textarea id="htIn14" rows="2" style="width:100%" placeholder="#بطاطس #حكايات #قصص…"></textarea>'
+      +'<button class="iconbtn" id="htBtn14">🏷️ حسّن الهاشتاجات</button><div id="htOut14" style="margin-top:6px"></div>'
+      +'<hr><textarea id="tpIn14" rows="4" style="width:100%" placeholder="الصق سطور الصوت سطر سطر…"></textarea>'
       +'<button class="iconbtn" id="tpBtn">🎙️ افحص وقفات النطق</button><div id="tpOut" style="margin-top:6px"></div>'
       +'<hr><input id="hnTitle" placeholder="عنوان العمل" style="width:100%"><input id="hnVer" placeholder="الإصدار v1" style="width:100%">'
       +'<button class="iconbtn" id="hnBtn">📦 اعمل اسم ملف + تسليم</button><div id="hnOut" style="margin-top:6px"></div>'
       +'<hr><textarea id="skIn" rows="4" style="width:100%" placeholder="الصق مقال أو نص طويل للتلخيص السريع…"></textarea>'
       +'<button class="iconbtn" id="skBtn">📌 لخّص بسرعة</button><div id="skOut" style="margin-top:6px"></div>'
-      +'<hr><textarea id="dcIn" rows="6" style="width:100%" placeholder="عناوين اليوم سطر سطر (5 شورت + 1 طويل)…"></textarea>'
-      +'<button class="iconbtn" id="dcBtn">🗓️ اعمل خطة اليوم</button><div id="dcOut" style="margin-top:6px"></div>'
+      +'<hr><textarea id="dcIn14" rows="6" style="width:100%" placeholder="عناوين اليوم سطر سطر (5 شورت + 1 طويل)…"></textarea>'
+      +'<button class="iconbtn" id="dcBtn14">🗓️ اعمل خطة اليوم</button><div id="dcOut14" style="margin-top:6px"></div>'
       +'<hr><button class="iconbtn" id="smBtn">💾 اعرض المساحة</button> <button class="iconbtn" id="smClean">🧹 نضّف القديم</button><div id="smOut" style="margin-top:6px"></div>';
     closeBtn.parentNode.insertBefore(pane, closeBtn);
   }
-  if($('htBtn'))$('htBtn').onclick=function(){
-    var r=taHashtagCheck($('htIn').value),o=$('htOut');
+  if($('htBtn14'))$('htBtn14').onclick=function(){
+    var r=taHashtagCheck($('htIn14').value),o=$('htOut14');
     o.innerHTML=(r.ok?'<b>'+r.score+'/10</b><br>':'')+r.rows.map(esc).join('<br>')+(r.ok?'<pre style="white-space:pre-wrap;font-size:12px">'+esc(r.text)+'</pre>':'');
     if(r.ok&&navigator.clipboard)navigator.clipboard.writeText(r.text);
   };
   if($('tpBtn'))$('tpBtn').onclick=function(){
-    var r=taTtsPacing($('tpIn').value),o=$('tpOut');
+    var r=taTtsPacing($('tpIn14').value),o=$('tpOut');
     o.innerHTML=(r.ok?'<b>'+r.score+'/10</b><br>':'')+r.rows.map(esc).join('<br>');
   };
   if($('hnBtn'))$('hnBtn').onclick=function(){
@@ -151,8 +151,8 @@
     o.innerHTML=r.rows.map(esc).join('<br>')+(r.ok?'<pre style="white-space:pre-wrap;font-size:12px">'+esc(r.text)+'</pre>':'');
     if(r.ok&&navigator.clipboard)navigator.clipboard.writeText(r.text);
   };
-  if($('dcBtn'))$('dcBtn').onclick=function(){
-    var r=taDailyChecklist($('dcIn').value),o=$('dcOut');
+  if($('dcBtn14'))$('dcBtn14').onclick=function(){
+    var r=taDailyChecklist($('dcIn14').value),o=$('dcOut14');
     o.innerHTML=r.rows.map(esc).join('<br>')+'<pre style="white-space:pre-wrap;font-size:12px">'+esc(r.text)+'</pre>';
     if(navigator.clipboard)navigator.clipboard.writeText(r.text);
   };
