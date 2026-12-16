@@ -393,4 +393,19 @@
   function init() { addButtons(); setTimeout(addButtons, 1500); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   window.__ta57 = L;
+  window.__ta57open = openPanel;
+  // ta-charter-v1 execution bridge: charter panel hands a named platform
+  // straight into the registration co-pilot (Teva naming/approving the
+  // platform is his word for that site; execution runs autonomously).
+  window.__ta57prefill = function (site, url, task) {
+    openPanel();
+    setTimeout(function () {
+      var ins = wrap.querySelectorAll('input');
+      ins.forEach(function (i) {
+        if (/اسم الموقع/.test(i.placeholder || '')) i.value = site || '';
+        else if (/رابط الصفحة الرسمية/.test(i.placeholder || '')) i.value = url || '';
+        else if (/المهمة/.test(i.placeholder || '')) i.value = task || '';
+      });
+    }, 60);
+  };
 })();

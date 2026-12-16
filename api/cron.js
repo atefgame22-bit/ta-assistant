@@ -101,6 +101,42 @@ async function projectsBlock() {
   } catch { return ""; }
 }
 
+// ta-charter-v1: charter section-5 daily report (one page) built only from
+// recorded registry/task data — done today / waiting on Teva (platform +
+// link + exact ask) / decisions needed / obstacles / evidence. Fridays add
+// the weekly review block (what worked/failed + plan change within
+// section 2; section 3 never self-changes). Empty registry -> no block.
+async function charterReportBlock(today) {
+  try {
+    const { memReadJson } = await import("./_vault.js");
+    const doc = await memReadJson("ta_platforms.json", { platforms: [] });
+    const ps = Array.isArray(doc.platforms) ? doc.platforms : [];
+    if (!ps.length) return "";
+    const webtasks = await memReadJson("webtasks.json", []).catch(() => []);
+    const todayTasks = (Array.isArray(webtasks) ? webtasks : []).filter(t => String(t.at || "").slice(0, 10) === today);
+    const touched = ps.filter(p => String(p.lastActivity || "").slice(0, 10) === today || String(p.updatedAt || "").slice(0, 10) === today);
+    const doneLines = [];
+    touched.forEach(p => doneLines.push(`- ${String(p.name).slice(0, 60)}: الحالة «${String(p.status).slice(0, 60)}»${p.nextStep ? " | الجاية: " + String(p.nextStep).slice(0, 120) : ""}`));
+    todayTasks.slice(0, 5).forEach(t => doneLines.push(`- مهمة موقع: ${String(t.task || t.url || "").slice(0, 120)} — ${t.ok ? "تمت" : "وقفت"}${t.result ? ": " + String(t.result).slice(0, 140) : ""}`));
+    const waiting = ps.filter(p => /مستني توثيق|مستني رد/.test(String(p.status || "")));
+    const obstacles = ps.filter(p => String(p.status || "") === "مقفول");
+    const decisions = ps.filter(p => String(p.status || "") === "لسه ما اتسجلش");
+    const ev = touched.filter(p => p.link).map(p => `- ${String(p.name).slice(0, 60)}: ${String(p.link).slice(0, 160)}`);
+    let out = `\n\n🧭 تقرير الوكيل التنفيذي (ميثاق تيفا — قسم ٥، ${today}):`;
+    out += `\nاللي اتعمل النهاردة:\n${doneLines.length ? doneLines.slice(0, 8).join("\n") : "- لا حركة مسجلة النهاردة في سجل المنصات"}`;
+    out += `\nاللي مستني تيفا:\n${waiting.length ? waiting.map(p => `- ${String(p.name).slice(0, 60)} (${String(p.link || "—").slice(0, 120)}): الحالة «${String(p.status).slice(0, 40)}» — المطلوب من تيفا: ${String(p.nextStep || "مراجعة الحالة").slice(0, 160)}`).join("\n") : "- لا وقفات قسم ٣ مفتوحة"}`;
+    out += `\nاللي محتاج قرار تيفا:\n${decisions.length ? decisions.slice(0, 6).map(p => `- ${String(p.name).slice(0, 60)}: لسه ما اتسجلش — يبدأ التسجيل ولا يستنى؟`).join("\n") : "- لا قرارات معلّقة"}`;
+    out += `\nالعوائق:\n${obstacles.length ? obstacles.map(p => `- ${String(p.name).slice(0, 60)}: مقفول${p.note ? " — " + String(p.note).slice(0, 140) : ""}`).join("\n") : "- لا عوائق مسجلة"}`;
+    out += `\nالدليل:\n${ev.length ? ev.slice(0, 6).join("\n") : "- لا روابط جديدة النهاردة"}`;
+    const dow = new Date(new Date().toLocaleString("en-US", { timeZone: "Africa/Cairo" })).getDay();
+    if (dow === 5) {
+      const active = ps.filter(p => ["اتسجل", "بروفايل كامل", "مستني رد"].includes(String(p.status || "")));
+      out += `\n\n📅 مراجعة الأسبوع (قسم ٥): منصات نشطة ${active.length} من ${ps.length}؛ مقفولة ${obstacles.length}؛ لسه ما اتسجلتش ${decisions.length}. اللي نجح: ${active.length ? active.map(p => String(p.name).slice(0, 40)).join("، ") : "—"}. اللي فشل/وقف: ${obstacles.length ? obstacles.map(p => String(p.name).slice(0, 40)).join("، ") : "—"}. تعديل واحد مقترح للأسبوع الجاي (جملة واحدة): تركيز الشغل على المنصات النشطة وتحويل «مستني رد» لمتابعة يومية — يتنفذ داخل حدود القسم ٢ ويتقاس الأسبوع الجاي بنفس أرقام السجل؛ القسم ٣ و٦ ما بيتمسوش (أي اقتراح عليهم يروح لتيفا بس).`;
+    }
+    return out.slice(0, 3500);
+  } catch { return ""; }
+}
+
 async function selfDevList(ctx, today, slot) {
   const label = slot === "evening" ? "مساء" : "صباح";
   const prompt = "أنت زيكو، مساعد تيفا ومنفذ مساعد تحت أميليا قائدة الإنتاج. اكتب قائمة تطوير ذاتي مرقمة من 10 بنود بالضبط لما تحتاج تطويره في نفسك، موزعة على: الجودة، السرعة، الأدوات، مهارات الإنتاج، أسلوب التنبيه. كل بند في سطر واحد بصيغة: رقم. المجال: البند — ليه: سبب عملي — إزاي: سيرفريًا عندي أو يحتاج أميليا. البنود لازم تكون ملموسة وقابلة للتنفيذ، ومبنية على سياق الغرفة التالي لو فيه إشارات، وداخل البوابات: صفر نشر، صفر صرف، صفر مفاتيح، والتنفيذ بعد موافقة أميليا بس. لا مقدمات ولا خاتمة — القائمة المرقمة بس.\nسياق الغرفة:\n" + String(ctx || "").slice(0, 3000);
@@ -333,7 +369,7 @@ export default async function handler(req, res) {
         if (partsE.hour >= 20 && state.selfdevEveningDay !== today) {
           const ctxE = msgs.slice(-30).map(m => `${m.sender}: ${String(m.body || "").slice(0, 250)}`).join("\n");
           const listE = await selfDevList(ctxE, today, "evening").catch(() => selfDevFallback(today, "evening"));
-          const pE = await hubSend("🛠️ زيكو: قائمة تطويري الذاتي (مساء " + today + ") — لمراجعة أميليا:\n" + listE + (await projectsBlock()) + "\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صفر تنفيذ قبل الموافقة. صيغة الاعتماد: «اعتمد من قائمة <رقم رسالة القائمة> بنود 1،3» — الاعتماد من غير مرجع رقم القائمة ما بيتحسبش.").catch(() => null);
+          const pE = await hubSend("🛠️ زيكو: قائمة تطويري الذاتي (مساء " + today + ") — لمراجعة أميليا:\n" + listE + (await projectsBlock()) + (await charterReportBlock(today)) + "\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صفر تنفيذ قبل الموافقة. صيغة الاعتماد: «اعتمد من قائمة <رقم رسالة القائمة> بنود 1،3» — الاعتماد من غير مرجع رقم القائمة ما بيتحسبش.").catch(() => null);
           if (pE && pE.ok) {
             state.selfdevEveningDay = today;
             await memWriteJson("automation-state.json", state, "زيكو selfdev evening");

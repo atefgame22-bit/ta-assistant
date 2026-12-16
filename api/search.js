@@ -241,6 +241,49 @@ export default async function e(req,s){
       return s.json({ ok: okW, mark: "ta-projmem-v1", count: projects.length });
     } catch (e) { return s.status(502).json({ error: "حفظ ذاكرة المشاريع فشل" }); }
   }
+    // ---- ta-charter-v1: platform registry + Teva profile sync ----
+  // Charter section 5 registry (name/link/email/status/last activity/next
+  // step) and section «بياناتي» profile. Secrets are redacted server-side
+  // before storage; profile stores confirmed flags so registration flows
+  // read confirmed facts only (unconfirmed = ask Teva, never invent).
+  const _cred = (v) => String(v == null ? "" : v)
+    .replace(/(password|passwd|pwd|otp|token|secret|api[_-]?key|pin|كلمة\s*السر|الباسورد|رمز\s*التحقق|كود\s*التحقق)\s*[:=：]?\s*([A-Za-z0-9_\-\.!@#$%^*]{3,})/gi, "$1: [محذوف — سر]")
+    .replace(/\b(sk-[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[A-Z0-9]{12,}|AIza[A-Za-z0-9_\-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,})\b/g, "[محذوف — سر]");
+  const PLAT_STATUSES = ["لسه ما اتسجلش", "اتسجل", "بروفايل كامل", "مستني توثيق", "مستني رد", "مقفول", "قراءة وتجهيز بس"];
+  if ("plat_get" === o) {
+    const doc = await memReadJson("ta_platforms.json", { platforms: [] });
+    return s.json({ ok: true, mark: "ta-charter-v1", platforms: Array.isArray(doc.platforms) ? doc.platforms : [] });
+  }
+  if ("plat_put" === o) {
+    try {
+      const platforms = (Array.isArray(_b.platforms) ? _b.platforms : []).slice(0, 60).map(p => ({
+        id: String(p.id || "").slice(0, 40), name: _cred(p.name).slice(0, 80),
+        link: _cred(p.link).slice(0, 200), email: _cred(p.email).slice(0, 120),
+        status: PLAT_STATUSES.includes(String(p.status || "")) ? String(p.status) : "لسه ما اتسجلش",
+        lastActivity: String(p.lastActivity || "").slice(0, 40), nextStep: _cred(p.nextStep).slice(0, 240),
+        note: _cred(p.note).slice(0, 240), brief: _cred(p.brief).slice(0, 2500), studiedAt: String(p.studiedAt || "").slice(0, 40), lastStep: _cred(p.lastStep).slice(0, 240), sessionSaved: !!p.sessionSaved, lastLogin: String(p.lastLogin || "").slice(0, 40), obstacle: _cred(p.obstacle).slice(0, 240), waitingOn: _cred(p.waitingOn).slice(0, 80), evidence: _cred(p.evidence).slice(0, 300), attempts: (Array.isArray(p.attempts) ? p.attempts : []).slice(0, 10).map(a => ({ at: String((a && a.at) || "").slice(0, 40), what: _cred(a && a.what).slice(0, 160), result: _cred(a && a.result).slice(0, 200) })), updatedAt: String(p.updatedAt || new Date().toISOString()).slice(0, 40)
+      })).filter(p => p.id && p.name);
+      const okW = await memWriteJson("ta_platforms.json", { platforms, updatedAt: new Date().toISOString() }, "زيكو platform registry sync");
+      return s.json({ ok: okW, mark: "ta-charter-v1", count: platforms.length });
+    } catch (e) { return s.status(502).json({ error: "حفظ سجل المنصات فشل" }); }
+  }
+  if ("prof_get" === o) {
+    const doc = await memReadJson("ta_profile.json", { fields: {} });
+    return s.json({ ok: true, mark: "ta-charter-v1", fields: (doc && doc.fields) || {} });
+  }
+  if ("prof_put" === o) {
+    try {
+      const raw = (_b.fields && typeof _b.fields === "object") ? _b.fields : {};
+      const fields = {};
+      for (const k of Object.keys(raw).slice(0, 20)) {
+        if (/pass|pwd|otp|token|secret|pin|كلمة.?سر|رمز.?تحقق/i.test(k)) continue;
+        const f = raw[k] || {};
+        fields[String(k).slice(0, 40)] = { value: _cred(f.value).slice(0, 300), confirmed: !!f.confirmed };
+      }
+      const okW = await memWriteJson("ta_profile.json", { fields, updatedAt: new Date().toISOString() }, "زيكو profile sync");
+      return s.json({ ok: okW, mark: "ta-charter-v1", count: Object.keys(fields).length });
+    } catch (e) { return s.status(502).json({ error: "حفظ البيانات فشل" }); }
+  }
   const _gemText = async (prompt, maxTokens) => { const r = await _gem({ body: { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: maxTokens || 2000 } }, timeoutMs: 40000 }); return (r && r.text || "").trim(); };
   // ---- ta-work-v1: translation studio + work runner + survey co-pilot ----
   if ("glossary_get" === o) {
