@@ -91,7 +91,7 @@
     '#chat .msg{scroll-margin-top:' + L.TOP_PAD + 'px}' +
     '#taJump15{inset-inline-end:8px!important;bottom:calc(var(--composer-h,76px) + var(--kb-inset,0px) + 12px)!important;z-index:60!important;pointer-events:none}' +
     '#taJump15 button{pointer-events:auto;width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important}' +
-    '#taDrawerBtn{bottom:calc(var(--composer-h,76px) + var(--kb-inset,0px) + 12px)!important}' +
+    '#taDrawerBtn{right:10px!important;left:auto!important;bottom:calc(var(--composer-h,76px) + var(--kb-inset,0px) + 12px)!important}/*ta-fab-rail-v1*/' +
     '#taNewPill{bottom:calc(var(--composer-h,76px) + var(--kb-inset,0px) + 12px)!important}';
   document.head.appendChild(css);
 

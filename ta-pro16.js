@@ -34,7 +34,7 @@
     '#chat{padding-bottom:calc(var(--composer-h) + var(--kb-inset,0px) + 14px)}',
     'body.kb-open #avatarWrap{display:none}',
     'body.kb-open header{padding:6px 16px 4px}',
-    '#taDrawerBtn{position:fixed;left:10px;bottom:calc(var(--composer-h) + var(--kb-inset,0px) + 12px);z-index:46;width:48px;height:48px;border-radius:16px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:21px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4);opacity:.55;transition:opacity .2s}',
+    '#taDrawerBtn{position:fixed;right:10px;left:auto;bottom:calc(var(--composer-h) + var(--kb-inset,0px) + 12px);z-index:46;/*ta-fab-rail-v1*/width:48px;height:48px;border-radius:16px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:21px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4);opacity:.55;transition:opacity .2s}',
     '#taDrawerBtn:active,#taDrawerBtn:focus-visible{opacity:1}',
     '#taDrawerScrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:47;display:none}',
     // Drawer sits at inset-inline-start (right edge in RTL). Closed = pushed

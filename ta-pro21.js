@@ -49,7 +49,7 @@
     '.ta21warn{background:rgba(245,179,1,.12);border:1px solid rgba(245,179,1,.5);border-radius:10px;padding:10px;font-size:13px;line-height:1.6}',
     '.ta21ok{color:#7ee2a0}.ta21bad{color:#ff9a9a}',
     '.ta21chip{display:inline-block;border:1px solid var(--line,#2a3352);border-radius:999px;padding:4px 10px;margin:2px;font-size:12px}',
-    '#ta21fab{position:fixed;left:10px;bottom:calc(var(--composer-h,120px) + var(--kb-inset,0px) + 66px);z-index:46;display:flex;flex-direction:column;gap:6px}',
+    '#ta21fab{position:fixed;right:10px;left:auto;/*ta-fab-rail-v1*/bottom:calc(var(--composer-h,120px) + var(--kb-inset,0px) + 66px);z-index:46;display:flex;flex-direction:column;gap:6px}',
     '#ta21fab button{width:48px;height:48px;border-radius:16px;border:1px solid var(--line,#2a3352);background:var(--panel2,#1a2138);color:var(--txt,#eef);font-size:20px;cursor:pointer;opacity:.75}'
   ].join('\n');
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
