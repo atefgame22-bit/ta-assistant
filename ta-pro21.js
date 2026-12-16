@@ -1,4 +1,4 @@
-// ta-vault-v1 + ta-webtask-v1 + ta-skills-v1 — T_a secure vault, website tasks,
+// ta-vault-v1 + ta-webtask-v1 + ta-skills-v1 — زيكو secure vault, website tasks,
 // site workspace, and skill growth (Teva order 2026-12-15 23:26 Cairo).
 // Vault crypto: PBKDF2(SHA-256, 210k) -> AES-GCM-256, all in the browser.
 // The server stores ciphertext only; the PIN and plaintext never leave the device,
@@ -205,7 +205,7 @@
   }
   function serverEnableFlow(item, e) {
     var d = el('div', 'ta21item');
-    d.innerHTML = '<div class="ta21warn">⚠️ «استخدام في السيرفر» بينسخ القيمة مرة واحدة لمتغير مشفر على Vercel عشان T_a يستخدمها في شغله (زي مفتاح Gemini). القيمة بتتفك على موبايلك وبتتبعت باتصال مشفر، وما بتتخزنش في أي حتة تانية. فعّلها بس للمفاتيح اللي عايز T_a يشتغل بيها فعلًا.</div>';
+    d.innerHTML = '<div class="ta21warn">⚠️ «استخدام في السيرفر» بينسخ القيمة مرة واحدة لمتغير مشفر على Vercel عشان زيكو يستخدمها في شغله (زي مفتاح Gemini). القيمة بتتفك على موبايلك وبتتبعت باتصال مشفر، وما بتتخزنش في أي حتة تانية. فعّلها بس للمفاتيح اللي عايز زيكو يشتغل بيها فعلًا.</div>';
     var env = el('input'); env.placeholder = 'اسم المتغير (مثال: GEMINI_API_KEY_3)'; env.value = e.envName || '';
     var go = el('button', 'ta21btn primary', 'تفعيل على السيرفر');
     var msg = el('p');
@@ -231,7 +231,7 @@
   var webState = { url: '', task: '', structure: null, plan: [], recipes: [] };
   function renderWeb() {
     var b = webP.body; b.innerHTML = '';
-    b.appendChild(el('p', null, 'حط رابط الموقع واكتب المهمة. T_a بيقرأ الصفحة ويقترح خطة وينفّذ خطوات القراءة والاستخراج، وأي إرسال فورم بيستنى كلمتك «نفّذ». الحقول الحساسة (كلمات سر/أكواد) ما بتتملّاش هنا أبدًا — دي خطواتك في متصفحك.'));
+    b.appendChild(el('p', null, 'حط رابط الموقع واكتب المهمة. زيكو بيقرأ الصفحة ويقترح خطة وينفّذ خطوات القراءة والاستخراج، وأي إرسال فورم بيستنى كلمتك «نفّذ». الحقول الحساسة (كلمات سر/أكواد) ما بتتملّاش هنا أبدًا — دي خطواتك في متصفحك.'));
     var url = el('input'); url.placeholder = 'https://example.com'; url.value = webState.url;
     var task = el('textarea'); task.placeholder = 'المهمة (مثال: هات أسعار الباقات ولخّصها)'; task.value = webState.task;
     var go = el('button', 'ta21btn primary', 'اقرأ الصفحة واعمل خطة');
@@ -346,7 +346,7 @@
     var r = await api('/api/search', { action: 'recipe_list' });
     b.innerHTML = '';
     if (!r || !r.ok) { b.appendChild(el('p', 'ta21bad', 'فشل التحميل')); return; }
-    b.appendChild(el('p', null, 'كل مهمة موقع ناجحة بتتحول لمهارة يعيد T_a استخدامها. المهارات: ' + (r.recipes || []).length));
+    b.appendChild(el('p', null, 'كل مهمة موقع ناجحة بتتحول لمهارة يعيد زيكو استخدامها. المهارات: ' + (r.recipes || []).length));
     (r.recipes || []).forEach(function (x) {
       var d = el('div', 'ta21item');
       d.appendChild(el('strong', null, '🧠 ' + x.taskType + (x.host ? ' — ' + x.host : '')));

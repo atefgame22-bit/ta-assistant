@@ -1,4 +1,4 @@
-// T_a hourly additions (151-157), loaded after ta-pro14.js
+// زيكو hourly additions (151-157), loaded after ta-pro14.js
 // Browsing + quality + production + interface hour. Marker: ta-pro15-v1
 (function(){
   function $(id){return document.getElementById(id)}
@@ -227,7 +227,7 @@
         var d=await r.json();
         if(!d||!d.ok){out.textContent='⚠️ القراءة فشلت — جرّب بحث الويب أو ابعت الرابط في الشات';return;}
         var kp=(d.keyPoints||[]).slice(0,3).map(function(k){return '• '+esc(k)}).join('<br>');
-        out.innerHTML='<b>'+esc(d.title||urls[0])+'</b> · '+esc(String(d.words||''))+' كلمة · '+esc(String(d.readingMinutes||1))+' دقيقة قراءة<br>'+esc(d.summary||d.excerpt||'')+(kp?'<br>'+kp:'')+'<br><button class="iconbtn" id="taLinkAsk15">💬 اسأل T_a عن الصفحة</button>';
+        out.innerHTML='<b>'+esc(d.title||urls[0])+'</b> · '+esc(String(d.words||''))+' كلمة · '+esc(String(d.readingMinutes||1))+' دقيقة قراءة<br>'+esc(d.summary||d.excerpt||'')+(kp?'<br>'+kp:'')+'<br><button class="iconbtn" id="taLinkAsk15">💬 اسأل زيكو عن الصفحة</button>';
         var ask=$('taLinkAsk15');
         if(ask)ask.onclick=function(){input.value='اشرح لي الصفحة دي باختصار وراجع أرقامها: '+urls[0]; input.focus();};
       }catch(e){out.textContent='⚠️ القراءة فشلت — جرّب بحث الويب أو ابعت الرابط في الشات';}

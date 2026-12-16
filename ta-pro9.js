@@ -1,4 +1,4 @@
-// T_a hourly 16:26 additions (109-115), loaded after ta-pro.js
+// زيكو hourly 16:26 additions (109-115), loaded after ta-pro.js
 // ---- hourly 2026-12-15 16:26: quality+tools+interface+browsing (109-115) ----
 (function(){
   function $(id){return document.getElementById(id)}

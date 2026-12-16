@@ -1,4 +1,4 @@
-// T_a hourly additions (144-150), loaded after ta-pro13.js
+// زيكو hourly additions (144-150), loaded after ta-pro13.js
 // Speed + quality + production tools hour. Marker: ta-pro14-v1
 (function(){
   function $(id){return document.getElementById(id)}

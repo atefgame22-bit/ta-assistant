@@ -1,4 +1,4 @@
-// T_a hourly 18:26 additions (125-129), loaded after ta-pro10.js
+// زيكو hourly 18:26 additions (125-129), loaded after ta-pro10.js
 // 123-124 are server-side in api/search.js (keyPoints, ogImage/canonical, suggestedQueries).
 (function(){
   function $(id){return document.getElementById(id)}

@@ -366,7 +366,7 @@
       sc.queries.forEach(function (qq) { b.appendChild(el('p', null, '• ' + qq.query + ' — نقرات ' + qq.clicks + '، ظهور ' + qq.impressions + '، موضع ' + qq.position)); });
     } else b.appendChild(el('p', null, (sc && sc.note) || 'مش مربوط.'));
     b.appendChild(el('strong', null, '⚙️ GA4 وGTM للصفحات العامة'));
-    b.appendChild(el('p', null, 'اعمل خاصية GA4 وحاوية GTM بنفسك على جوجل، وحط الأرقام هنا — بتتحقن في الصفحات العامة اللي T_a بينشرها بس، مش في التطبيق الخاص.'));
+    b.appendChild(el('p', null, 'اعمل خاصية GA4 وحاوية GTM بنفسك على جوجل، وحط الأرقام هنا — بتتحقن في الصفحات العامة اللي زيكو بينشرها بس، مش في التطبيق الخاص.'));
     var ga = el('input'); ga.placeholder = 'G-XXXXXXXXXX'; ga.value = st && st.ga4Id || ''; ga.dir = 'ltr';
     var gt = el('input'); gt.placeholder = 'GTM-XXXXXXX'; gt.value = st && st.gtmId || ''; gt.dir = 'ltr';
     var save = el('button', 'ta22btn primary', '💾 احفظ');
@@ -604,7 +604,7 @@
     var b = lvP.body; b.innerHTML = '<p>بنحمّل…</p>';
     var r = await api('/api/deploy', { action: 'youtube_live' });
     b.innerHTML = '';
-    b.appendChild(el('p', null, 'البث لازم يكون مفعّل على القناة من إعدادات يوتيوب (خطوة تيفا)، وبدء البث بضغطته في YouTube Studio — T_a بيجهّز بس.'));
+    b.appendChild(el('p', null, 'البث لازم يكون مفعّل على القناة من إعدادات يوتيوب (خطوة تيفا)، وبدء البث بضغطته في YouTube Studio — زيكو بيجهّز بس.'));
     if (r && r.ok) {
       (r.broadcasts || []).forEach(function (x) { b.appendChild(el('p', null, '• ' + x.title + ' — ' + x.status + ' — ' + x.scheduledStartTime)); });
       if (!r.broadcasts || !r.broadcasts.length) b.appendChild(el('p', null, 'مفيش بثوث مجدولة.'));

@@ -1,4 +1,4 @@
-// T_a hourly 17:26 additions (116-122), loaded after ta-pro9.js
+// زيكو hourly 17:26 additions (116-122), loaded after ta-pro9.js
 (function(){
   function $(id){return document.getElementById(id)}
   function esc(t){return String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}

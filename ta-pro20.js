@@ -1,4 +1,4 @@
-// T_a hourly additions (168-174), loaded after ta-pro19.js
+// زيكو hourly additions (168-174), loaded after ta-pro19.js
 // Browsing + quality + production + speed/mobile hour. Marker: ta-pro20-v1
 (function(){
   function $(id){return document.getElementById(id)}

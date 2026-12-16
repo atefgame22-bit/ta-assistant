@@ -1,8 +1,8 @@
 // ta-rscode-v1 — RSCode panel (Teva order 2026-12-16 01:01 Cairo: «ضيف دا
-// ليك ولي T_a وتياغو»). RSCode = VS Code rebuilt in Rust as a native GPUI
+// ليك ولي زيكو وتياغو»). RSCode = VS Code rebuilt in Rust as a native GPUI
 // app (Apache-2.0, github.com/rokartur/rscode). Official downloads only from
 // GitHub releases / rscode.app; rscode.dev and rscode.org are NOT affiliated.
-// T_a never downloads or installs anything — official links only.
+// زيكو never downloads or installs anything — official links only.
 (function () {
   'use strict';
 
@@ -31,7 +31,7 @@
       'بيستورد إعدادات VS Code، فالنقل من VS Code بياخد دقايق.',
       'إضافات VS Code بتشتغل زي ما هي من غير تعديل (من Open VSX)، وبتشتغل في Extension Host على Bun.',
       'من غير Telemetry — مفيش تتبع استخدام.',
-      'T_a ما بينزّلش ولا يثبّت RSCode — دوره يوجّه للروابط الرسمية ويشرح، والتثبيت على جهاز صاحب الجهاز.'
+      'زيكو ما بينزّلش ولا يثبّت RSCode — دوره يوجّه للروابط الرسمية ويشرح، والتثبيت على جهاز صاحب الجهاز.'
     ]
   };
 
@@ -129,7 +129,7 @@
     secTitle(b, '👥 استخدام الفريق');
     RSCODE.teamUse.forEach(function (n) { b.appendChild(el('p', null, '• ' + n)); });
 
-    var ask = el('button', 'ta22btn primary', '💬 اسأل T_a عن RSCode');
+    var ask = el('button', 'ta22btn primary', '💬 اسأل زيكو عن RSCode');
     ask.style.cssText = 'width:100%;padding:14px;font-size:16px;margin-top:10px';
     ask.onclick = function () {
       P.wrap.classList.remove('open');

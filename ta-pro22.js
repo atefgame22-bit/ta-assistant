@@ -79,7 +79,7 @@
       var rev = el('button', 'ta22btn danger', 'إلغاء الربط');
       var rmsg = el('p');
       rev.onclick = async function () {
-        if (!confirm('تلغي ربط جوجل؟ T_a هيفقد رفع يوتيوب لحد ما تربط تاني.')) return;
+        if (!confirm('تلغي ربط جوجل؟ زيكو هيفقد رفع يوتيوب لحد ما تربط تاني.')) return;
         var rr = await api('/api/deploy', { action: 'google_revoke' });
         rmsg.textContent = (rr && rr.note) || 'تم'; rmsg.className = 'ta22ok';
       };
@@ -103,7 +103,7 @@
       return;
     }
     b.innerHTML = '';
-    b.appendChild(el('p', null, 'الربط بيتم بموافقة واحدة على صفحة جوجل نفسها — إنت بتسجّل دخولك عند جوجل، وT_a ما بيشوفش كلمة سرك أبدًا. التوكن بيتحفظ مشفر على السيرفر وتقدر تلغيه أي وقت.'));
+    b.appendChild(el('p', null, 'الربط بيتم بموافقة واحدة على صفحة جوجل نفسها — إنت بتسجّل دخولك عند جوجل، وزيكو ما بيشوفش كلمة سرك أبدًا. التوكن بيتحفظ مشفر على السيرفر وتقدر تلغيه أي وقت.'));
     if (!r.clientReady) {
       b.appendChild(el('p', null, 'خطوة إعداد لمرة واحدة (اختيارية، وقت ما تحب): فعّل YouTube Data API في Google Cloud واعمل OAuth client، وحط YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel. بعدها زرار الموافقة هيظهر هنا.'));
       return;
@@ -194,7 +194,7 @@
   // ---------------- work runner ----------------
   function renderWork() {
     var b = wkP.body; b.innerHTML = '';
-    b.appendChild(el('p', null, 'كلّف T_a بمهمة شغل (ترجمة، محتوى، تنضيف بيانات، شغل مواقع): بيخطط وينفّذ بأدواته ويرجعلك بتقرير وملفات. الاستبيانات واختبارات التأهيل بره التنفيذ التلقائي — دي مساعد بس.'));
+    b.appendChild(el('p', null, 'كلّف زيكو بمهمة شغل (ترجمة، محتوى، تنضيف بيانات، شغل مواقع): بيخطط وينفّذ بأدواته ويرجعلك بتقرير وملفات. الاستبيانات واختبارات التأهيل بره التنفيذ التلقائي — دي مساعد بس.'));
     var task = el('textarea'); task.placeholder = 'المهمة (مثال: ترجم النص ده للإنجليزي ولخّص الرابط ده)'; task.style.minHeight = '90px';
     var go = el('button', 'ta22btn primary', 'نفّذ المهمة');
     var out = el('div');
@@ -218,7 +218,7 @@
   // ---------------- survey co-pilot ----------------
   function renderSurvey() {
     var b = svP.body; b.innerHTML = '';
-    b.appendChild(el('p', null, 'الصق سؤال الاستبيان واختياراته: T_a بيترجم ويشرح ويحلل الاختيارات. الحكم والضغط على إرسال عليك إنت — مفيش إجابة تلقائية ولا إرسال تلقائي هنا.'));
+    b.appendChild(el('p', null, 'الصق سؤال الاستبيان واختياراته: زيكو بيترجم ويشرح ويحلل الاختيارات. الحكم والضغط على إرسال عليك إنت — مفيش إجابة تلقائية ولا إرسال تلقائي هنا.'));
     var q = el('textarea'); q.placeholder = 'نص السؤال'; q.style.minHeight = '80px';
     var opts = el('textarea'); opts.placeholder = 'الاختيارات (اختياري، كل اختيار في سطر)';
     var go = el('button', 'ta22btn primary', 'ترجم واشرح');

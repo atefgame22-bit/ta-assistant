@@ -63,7 +63,7 @@ export function stepPrompt(step, task) {
   return step.input;
 }
 export function workReportMd(task, plan, results) {
-  const lines = ["# تقرير شغل T_a", "", "**المهمة:** " + task, "**الخطة:** " + (plan.title || ""), ""];
+  const lines = ["# تقرير شغل زيكو", "", "**المهمة:** " + task, "**الخطة:** " + (plan.title || ""), ""];
   results.forEach((r, i) => {
     lines.push("## خطوة " + (i + 1) + " — " + r.kind + (r.ok ? " ✅" : " ❌"), "", String(r.output || r.error || "").slice(0, 4000), "");
   });

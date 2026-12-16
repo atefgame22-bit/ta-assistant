@@ -61,7 +61,7 @@
   var abP = makePanel('ta24ab', '🧪 اختبار العناوين A/B');
   var rtP = makePanel('ta24retention', '📉 الاحتفاظ والديموغرافيا');
   var rvP = makePanel('ta24review', '📝 مراجعة القصص');
-  var gdP = makePanel('ta24guide', '📖 دليل T_a');
+  var gdP = makePanel('ta24guide', '📖 دليل زيكو');
   var wkP = makePanel('ta24week', '🗓️ مخطط الأسبوع والتصدير');
   var dpP = makePanel('ta24deploy', '🚀 حالة النشر');
 
@@ -494,7 +494,7 @@
 
   // ---------- guide ----------
   var GUIDE = [
-    ['🗂️ إدارة المحتوى', 'تصفح ملفات الغرفة، معاينة، إعادة تسمية، حذف ملفات T_a، وروابط مشاركة مؤقتة.'],
+    ['🗂️ إدارة المحتوى', 'تصفح ملفات الغرفة، معاينة، إعادة تسمية، حذف ملفات زيكو، وروابط مشاركة مؤقتة.'],
     ['🤖 الأتمتة', 'جدول ملخصات وترجمات وحزم محتوى ومسح منافسين — بتتنفذ مع كرون السيرفر.'],
     ['▶️ سكربتات محفوظة', 'احفظ كود Python/JavaScript وشغّله بضغطة، والمخرجات بتتسجل.'],
     ['💬 مشاعر التعليقات', 'الصق تعليقات أو رابط يوتيوب: تصنيف + مواضيع + ردود مقترحة.'],
@@ -935,7 +935,7 @@
       ['📉 الاحتفاظ والديموغرافيا', function () { rtP.wrap.classList.add('open'); renderRetention(); }],
       ['🗓️ مخطط الأسبوع والتصدير', function () { wkP.wrap.classList.add('open'); renderWeek(); }],
       ['🚀 حالة النشر', function () { dpP.wrap.classList.add('open'); renderDeploy(); }],
-      ['📖 دليل T_a', function () { gdP.wrap.classList.add('open'); renderGuide(); }],
+      ['📖 دليل زيكو', function () { gdP.wrap.classList.add('open'); renderGuide(); }],
       ['📺 قوائم التشغيل', function () { plP2.wrap.classList.add('open'); renderPlaylists(); }],
       ['📊 استبيانات الجمهور', function () { svP.wrap.classList.add('open'); renderSurveys(); }],
       ['📅 حجز اجتماع', function () { mtP.wrap.classList.add('open'); renderMeetings(); }],

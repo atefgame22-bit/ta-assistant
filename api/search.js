@@ -105,7 +105,7 @@ export default async function e(req,s){
   else {
     const _lockUntil = globalThis.__taLocks.get(_ipH) || 0;
     if (_lockUntil > Date.now()) return s.status(429).json({ error: "محاولات كتير فاشلة — استنى شوية وحاول تاني" });
-    if (r) { try { const _log = await memReadJson("login_log.json", []); _log.unshift({ at: new Date().toISOString(), ok: false, ip: _ipH }); const _recent = _log.filter(x => x.ip === _ipH && !x.ok && Date.now() - Date.parse(x.at) < 15 * 60000); if (_recent.length >= 5) { globalThis.__taLocks.set(_ipH, Date.now() + 15 * 60000); await hubPost("🔐 تنبيه أمان: 5 محاولات دخول فاشلة في T_a — اتقفلت المحاولات 15 دقيقة").catch(() => {}); } await memWriteJson("login_log.json", _log.slice(0, 200)); } catch (e) {} }
+    if (r) { try { const _log = await memReadJson("login_log.json", []); _log.unshift({ at: new Date().toISOString(), ok: false, ip: _ipH }); const _recent = _log.filter(x => x.ip === _ipH && !x.ok && Date.now() - Date.parse(x.at) < 15 * 60000); if (_recent.length >= 5) { globalThis.__taLocks.set(_ipH, Date.now() + 15 * 60000); await hubPost("🔐 تنبيه أمان: 5 محاولات دخول فاشلة في زيكو — اتقفلت المحاولات 15 دقيقة").catch(() => {}); } await memWriteJson("login_log.json", _log.slice(0, 200)); } catch (e) {} }
     return s.status(401).json({error:"غير مصرّح"});
   }
   // ---- ta-vault-v1 / ta-webtask-v1 / ta-skills-v1 (Teva order 2026-12-15 23:26 Cairo) ----
@@ -193,7 +193,7 @@ export default async function e(req,s){
       const log = await memReadJson("webtasks.json", []);
       const entry = { at: new Date().toISOString(), url: String(_b.url || "").slice(0, 300), task: String(_b.task || "").slice(0, 300), result: String(_b.result || "").slice(0, 500), ok: !!_b.ok };
       log.unshift(entry);
-      const okW = await memWriteJson("webtasks.json", log.slice(0, 200), "T_a webtask log");
+      const okW = await memWriteJson("webtasks.json", log.slice(0, 200), "زيكو webtask log");
       return s.json({ ok: okW, mark: WEBTASK_MARK });
     } catch (e) { return s.status(502).json({ error: "تسجيل المهمة فشل" }); }
   }
@@ -209,7 +209,7 @@ export default async function e(req,s){
       const dup = recipes.find(x => x.host && x.host === incoming.host && x.taskType === incoming.taskType);
       if (dup) { dup.success = (dup.success || 1) + 1; dup.steps = incoming.steps; dup.pitfalls = incoming.pitfalls; dup.updatedAt = incoming.updatedAt; }
       else recipes.unshift(incoming);
-      const okW = await memWriteJson("recipes.json", recipes.slice(0, 100), "T_a recipe save");
+      const okW = await memWriteJson("recipes.json", recipes.slice(0, 100), "زيكو recipe save");
       return s.json({ ok: okW, mark: SKILLS_MARK, recipe: dup || incoming, count: recipes.length });
     } catch (e) { return s.status(502).json({ error: "حفظ المهارة فشل" }); }
   }
@@ -222,7 +222,7 @@ export default async function e(req,s){
   if ("glossary_put" === o) {
     try {
       const g = mergeGlossary(await memReadJson("glossary.json", []), _b.add || []);
-      const okW = await memWriteJson("glossary.json", g, "T_a glossary update");
+      const okW = await memWriteJson("glossary.json", g, "زيكو glossary update");
       return s.json({ ok: okW, mark: TRANSLATE_MARK, glossary: g });
     } catch (e) { return s.status(502).json({ error: "حفظ المصطلحات فشل" }); }
   }
@@ -244,7 +244,7 @@ export default async function e(req,s){
   if ("translate_export" === o) {
     try {
       const name = "ta_translation_" + Date.now().toString(36) + ".md";
-      const md = "# ترجمة T_a\n\n" + (_b.parts || []).map((p, i) => "## جزء " + (i + 1) + "\n\n**الأصل:**\n" + p.src + "\n\n**الترجمة:**\n" + p.dst).join("\n\n---\n\n");
+      const md = "# ترجمة زيكو\n\n" + (_b.parts || []).map((p, i) => "## جزء " + (i + 1) + "\n\n**الأصل:**\n" + p.src + "\n\n**الترجمة:**\n" + p.dst).join("\n\n---\n\n");
       const okP = await putStorage(name, md, "text/markdown");
       if (!okP) return s.status(502).json({ error: "التصدير فشل" });
       return s.json({ ok: true, mark: TRANSLATE_MARK, url: pubUrl(name), name });
@@ -281,7 +281,7 @@ export default async function e(req,s){
       const okP = await putStorage(name, md, "text/markdown");
       const log = await memReadJson("webtasks.json", []);
       log.unshift({ at: new Date().toISOString(), url: "", task: "شغل: " + task.slice(0, 150), result: okP ? pubUrl(name) : "تقرير ما اترفعش", ok: results.every(x => x.ok) });
-      await memWriteJson("webtasks.json", log.slice(0, 200), "T_a work log");
+      await memWriteJson("webtasks.json", log.slice(0, 200), "زيكو work log");
       return s.json({ ok: true, mark: WORK_MARK, plan, results, reportUrl: okP ? pubUrl(name) : null });
     } catch (e) { return s.status(502).json({ error: "تشغيل الشغل فشل: " + String(e.message || e).slice(0, 120) }); }
   }
@@ -330,13 +330,13 @@ export default async function e(req,s){
       if (!src || !dst || src === dst) return s.status(400).json({ error: "أسماء غير صالحة" });
       const okC = await copyStorage(src, dst); if (!okC) return s.status(502).json({ error: "النسخ فشل" });
       let removed = false; if (isOwnTaFile(src)) removed = await deleteStorage(src);
-      return s.json({ ok: true, mark: CONTENT_MGR_MARK, from: src, to: dst, url: pubUrl(dst), originalRemoved: removed, note: removed ? "اتنسخ واتشال الأصل (ملف T_a)" : "اتعملت نسخة بالاسم الجديد — الأصل فضل مكانه لأنه مش ملف T_a" });
+      return s.json({ ok: true, mark: CONTENT_MGR_MARK, from: src, to: dst, url: pubUrl(dst), originalRemoved: removed, note: removed ? "اتنسخ واتشال الأصل (ملف زيكو)" : "اتعملت نسخة بالاسم الجديد — الأصل فضل مكانه لأنه مش ملف زيكو" });
     } catch (e) { return s.status(502).json({ error: "إعادة التسمية فشلت" }); }
   }
   if ("content_delete" === o) {
     try {
       const name = sanitizeContentName(_b.name || "");
-      if (!name || !isOwnTaFile(name)) return s.status(403).json({ error: "الحذف لملفات T_a بس (ta_*) — باقي الملفات محمية" });
+      if (!name || !isOwnTaFile(name)) return s.status(403).json({ error: "الحذف لملفات زيكو بس (ta_*) — باقي الملفات محمية" });
       const okD = await deleteStorage(name);
       return s.json({ ok: okD, mark: CONTENT_MGR_MARK, name });
     } catch (e) { return s.status(502).json({ error: "الحذف فشل" }); }
@@ -349,7 +349,7 @@ export default async function e(req,s){
   if ("auto_put" === o) {
     try {
       const list = (_b.schedules || []).map(normalizeSchedule).filter(Boolean).slice(0, 20);
-      const okW = await memWriteJson("automations.json", list, "T_a automations update");
+      const okW = await memWriteJson("automations.json", list, "زيكو automations update");
       return s.json({ ok: okW, mark: AUTOMATION_MARK, schedules: list });
     } catch (e) { return s.status(502).json({ error: "حفظ الأتمتة فشل" }); }
   }
@@ -365,7 +365,7 @@ export default async function e(req,s){
           if (sc.type === "hub_summary") {
             const recent = await hubRecent(30);
             const txt = await _gemText("لخّص آخر رسائل غرفة الفريق دي في نقاط قصيرة بالعربي:\n" + recent.slice(0, 20).map(m => m.sender + ": " + String(m.body || "").slice(0, 200)).join("\n"), 1200);
-            const hp = await hubPost("🤖 ملخص أتمتة T_a:\n" + (txt || "مفيش رسائل جديدة")); detail = "hub:" + (hp.id || "?");
+            const hp = await hubPost("🤖 ملخص أتمتة زيكو:\n" + (txt || "مفيش رسائل جديدة")); detail = "hub:" + (hp.id || "?");
           } else if (sc.type === "translate_batch") {
             const parts = splitBatch(sc.input); const out = [];
             for (const p of parts) { const tr = await translateWithFallback(p, sc.from, sc.to, { gemini: () => _gemText(translatePrompt(p, sc.from, sc.to, []), 3000) }); out.push(tr.ok ? tr.text : ""); }
@@ -383,7 +383,7 @@ export default async function e(req,s){
           state = markRan(state, sc.id, sc._day); ran.push({ id: sc.id, ok: true, detail });
         } catch (e) { ran.push({ id: sc.id, ok: false, error: String(e.message || e).slice(0, 120) }); }
       }
-      await memWriteJson("automation-state.json", state, "T_a automation state");
+      await memWriteJson("automation-state.json", state, "زيكو automation state");
       return s.json({ ok: true, mark: AUTOMATION_MARK, ran, due: due.length });
     } catch (e) { return s.status(502).json({ error: "تشغيل الأتمتة فشل" }); }
   }
@@ -397,7 +397,7 @@ export default async function e(req,s){
       let scripts = await memReadJson("scripts.json", []);
       if (_b.deleteId) scripts = scripts.filter(x => x.id !== _b.deleteId);
       else { const sc = normalizeScript(_b.script); if (!sc) return s.status(400).json({ error: "سكربت فاضي" }); const i = scripts.findIndex(x => x.id === sc.id); if (i >= 0) scripts[i] = sc; else scripts.unshift(sc); }
-      const okW = await memWriteJson("scripts.json", scripts.slice(0, 50), "T_a scripts update");
+      const okW = await memWriteJson("scripts.json", scripts.slice(0, 50), "زيكو scripts update");
       return s.json({ ok: okW, mark: SCRIPTS_MARK, scripts });
     } catch (e) { return s.status(502).json({ error: "حفظ السكربت فشل" }); }
   }
@@ -405,7 +405,7 @@ export default async function e(req,s){
     try {
       const logs = await memReadJson("script-logs.json", []);
       logs.unshift(scriptLogEntry(_b.script || {}, _b.output || "", _b.ok));
-      const okW = await memWriteJson("script-logs.json", logs.slice(0, 100), "T_a script log");
+      const okW = await memWriteJson("script-logs.json", logs.slice(0, 100), "زيكو script log");
       return s.json({ ok: okW, mark: SCRIPTS_MARK });
     } catch (e) { return s.status(502).json({ error: "تسجيل التشغيل فشل" }); }
   }
@@ -447,7 +447,7 @@ export default async function e(req,s){
       const existing = JSON.parse((await getStorageText(ERRORS_FILE, 300000)) || "[]");
       const merged = appendErrors(Array.isArray(existing) ? existing : [], _b.errors || []);
       const upOk = await _putUpsert(ERRORS_FILE, JSON.stringify(merged));
-      try { const counts = {}; merged.forEach(e => { const k = String(e.message || "").slice(0, 120); counts[k] = (counts[k] || 0) + 1; }); const hot = Object.keys(counts).filter(k => counts[k] >= 3); if (hot.length) { const alerted = await memReadJson("error-alerts.json", {}); const today = new Date().toISOString().slice(0, 10); const fresh = hot.filter(k => alerted[k] !== today); if (fresh.length) { await hubPost("🐞 تنبيه أخطاء متكررة في T_a:\n" + fresh.map(k => "• " + k + " (" + counts[k] + " مرات)").join("\n")).catch(() => {}); fresh.forEach(k => alerted[k] = today); await memWriteJson("error-alerts.json", alerted); } } } catch (e) {}
+      try { const counts = {}; merged.forEach(e => { const k = String(e.message || "").slice(0, 120); counts[k] = (counts[k] || 0) + 1; }); const hot = Object.keys(counts).filter(k => counts[k] >= 3); if (hot.length) { const alerted = await memReadJson("error-alerts.json", {}); const today = new Date().toISOString().slice(0, 10); const fresh = hot.filter(k => alerted[k] !== today); if (fresh.length) { await hubPost("🐞 تنبيه أخطاء متكررة في زيكو:\n" + fresh.map(k => "• " + k + " (" + counts[k] + " مرات)").join("\n")).catch(() => {}); fresh.forEach(k => alerted[k] = today); await memWriteJson("error-alerts.json", alerted); } } } catch (e) {}
       return s.json({ ok: upOk, mark: ERRORLOG_MARK, count: merged.length });
     } catch (e) { return s.status(502).json({ error: "حفظ الأخطاء فشل" }); }
   }
@@ -463,7 +463,7 @@ export default async function e(req,s){
     if (!_isOwner) return s.status(403).json({ error: "إعداد GA4 لصاحب الحساب بس" });
     const id = String(_b.ga4Id || "").trim().toUpperCase();
     if (id && !validGa4Id(id)) return s.status(400).json({ error: "رقم القياس شكله G-XXXXXXXXXX" });
-    const okW = await memWriteJson("ga4.json", { ga4Id: id }, "T_a GA4 setting");
+    const okW = await memWriteJson("ga4.json", { ga4Id: id }, "زيكو GA4 setting");
     return s.json({ ok: okW, mark: GA4_MARK, ga4Id: id, snippet: id ? ga4Snippet(id) : "" });
   }
   if ("stories_get" === o) {
@@ -514,13 +514,13 @@ export default async function e(req,s){
         "2. إنشاء تطبيق + ربط صفحة بطاطس وحساب إنستجرام الاحترافي.",
         "3. طلب صلاحيات: pages_manage_posts, pages_read_engagement, instagram_basic, instagram_content_publish.",
         "4. فيديو شرح (screencast) لاستخدام الصلاحيات + سياسة خصوصية منشورة.",
-        "5. مراجعة Meta (أيام لأسابيع) — بعد القبول النشر بالـAPI يشتغل من T_a.",
+        "5. مراجعة Meta (أيام لأسابيع) — بعد القبول النشر بالـAPI يشتغل من زيكو.",
         "", "## TikTok",
         "1. حساب مطور على developers.tiktok.com.",
         "2. تطبيق + Login Kit + Content Posting API.",
         "3. مراجعة TikTok للصلاحيات (video.publish) مع فيديو شرح.",
         "", "## لحد ما المراجعة تخلص",
-        "- النشر اليدوي بحزم النسخ الجاهزة من لوحة «نشر اجتماعي» في T_a (تياغو الناشر).",
+        "- النشر اليدوي بحزم النسخ الجاهزة من لوحة «نشر اجتماعي» في زيكو (تياغو الناشر).",
         "- بوابة 9+ وكلمة تيفا ثابتة في كل الحالات.", ""].join("\n");
       const name = "ta_social_api_review_checklist.md";
       const okW = await _putUpsert(name, md, "text/markdown");
@@ -534,7 +534,7 @@ if ("share_get" === o) { const f = String(req.query.f || "").replace(/[^a-zA-Z0-
 if ("places" === o) { const q = String(req.body.q || "").slice(0, 80); if (!q) return s.status(400).json({ error: "اكتب اسم المكان" }); const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(q) + "&count=6&language=ar&format=json").then(x => x.json()).catch(() => null); if (!r) return s.status(502).json({ error: "بحث الأماكن فشل" }); return s.json({ ok: true, mark: "ta-places-v1", places: (r.results || []).map(p => ({ name: p.name, admin: p.admin1 || "", country: p.country || "", lat: p.latitude, lon: p.longitude })) }); }
 if ("retention_suggest" === o) { const sum = retentionSummary(req.body.points || []); const sug = await _gemText(retentionPrompt(String(req.body.title || "فيديو"), sum, String(req.body.manual || "").slice(0, 500))).catch(() => ""); return s.json({ ok: true, mark: "ta-retention-v1", summary: sum, suggestions: sug || "تعذّر توليد الاقتراحات دلوقتي — الأرقام فوق جاهزة للقراءة" }); }
 if ("thumb_seo" === o) { const img = String(req.body.image || ""); if (!img) return s.status(400).json({ error: "الصورة مطلوبة" }); const _vr = await _gem({ body: { contents: [{ parts: [{ text: thumbSeoPrompt(String(req.body.title || "").slice(0, 150)) }, { inlineData: { mimeType: "image/png", data: img } }] }], generationConfig: { maxOutputTokens: 1200 } }, timeoutMs: 45000 }).catch(() => null); const out = _vr && _vr.text || ""; return s.json(Object.assign({ ok: true, mark: "ta-thumbseo-v1" }, parseThumbSeo(out))); }
-if ("weekly_plan" === o) { let stories = []; try { const _st = await getStorageText("stories.json", 900000); stories = _st ? (JSON.parse(_st).stories || []) : []; } catch (e) {} const queue = stories.filter(x => x.status !== "published"); const days = ["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة"]; const plan = []; let qi = 0; for (let dI = 0; dI < 7; dI++) { const dayStories = []; for (let k = 0; k < 5 && qi < queue.length; k++, qi++) dayStories.push(queue[qi].title); plan.push({ day: days[dI], shorts: dayStories, long: dI === 4 ? (queue[qi] ? queue[qi++].title : "فيديو طويل جديد") : null, times: { production: "09:00", review: "17:00", publish: "19:00" } }); } const text = plan.map(p => p.day + ": " + (p.shorts.join("، ") || "—") + (p.long ? " | طويل: " + p.long : "") + " (إنتاج " + p.times.production + "، مراجعة " + p.times.review + "، نشر " + p.times.publish + ")").join("\n"); if (req.body.toHub) await hubPost("📅 مخطط الأسبوع (T_a)\n" + text).catch(() => {}); return s.json({ ok: true, mark: "ta-weekplan-v1", plan, text, note: "الخطة من طابور قاعدة القصص — النشر بعد بوابة 9+ وكلمة تيفا" }); }
+if ("weekly_plan" === o) { let stories = []; try { const _st = await getStorageText("stories.json", 900000); stories = _st ? (JSON.parse(_st).stories || []) : []; } catch (e) {} const queue = stories.filter(x => x.status !== "published"); const days = ["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة"]; const plan = []; let qi = 0; for (let dI = 0; dI < 7; dI++) { const dayStories = []; for (let k = 0; k < 5 && qi < queue.length; k++, qi++) dayStories.push(queue[qi].title); plan.push({ day: days[dI], shorts: dayStories, long: dI === 4 ? (queue[qi] ? queue[qi++].title : "فيديو طويل جديد") : null, times: { production: "09:00", review: "17:00", publish: "19:00" } }); } const text = plan.map(p => p.day + ": " + (p.shorts.join("، ") || "—") + (p.long ? " | طويل: " + p.long : "") + " (إنتاج " + p.times.production + "، مراجعة " + p.times.review + "، نشر " + p.times.publish + ")").join("\n"); if (req.body.toHub) await hubPost("📅 مخطط الأسبوع (زيكو)\n" + text).catch(() => {}); return s.json({ ok: true, mark: "ta-weekplan-v1", plan, text, note: "الخطة من طابور قاعدة القصص — النشر بعد بوابة 9+ وكلمة تيفا" }); }
 if ("story_review" === o) { const sid = String(req.body.id || ""); let stories = []; try { const _st = await getStorageText("stories.json", 900000); stories = _st ? (JSON.parse(_st).stories || []) : []; } catch (e) {} const st = stories.find(x => x.id === sid); if (!st) return s.status(404).json({ error: "القصة مش موجودة" }); const verdict = req.body.verdict === "approve" ? "معتمدة ✅" : "محتاجة تعديل 🔧"; const note = String(req.body.note || "").slice(0, 1000); st.review = { verdict: req.body.verdict === "approve" ? "approved" : "changes", note, at: new Date().toISOString() }; await putStorage("stories.json", JSON.stringify({ stories }), "application/json").catch(() => {}); await hubPost("📝 مراجعة قصة: " + st.title + " — " + verdict + (note ? "\n" + note : "") + "\nالمرحلة: " + st.status + (st.ratings && st.ratings.final != null ? " — التقييم: " + st.ratings.final + "/10" : "")).catch(() => {}); return s.json({ ok: true, mark: "ta-storyreview-v1", story: st }); }
 if ("dialect_convert" === o) { const txt = String(req.body.text || "").slice(0, 4000); if (!txt) return s.status(400).json({ error: "النص مطلوب" }); const dir = req.body.direction === "toFusha" ? "حوّل من العامية المصرية للفصحى المبسطة" : "حوّل من الفصحى للعامية المصرية الطبيعية"; const out = await _gemText(dir + ". حافظ على المعنى والأسماء. الناتج سطور قصيرة جاهزة للترجمة المحروقة (كل سطر جملة قصيرة). النص:\n" + txt).catch(() => ""); if (!out) return s.status(502).json({ error: "التحويل فشل — جرّب تاني" }); return s.json({ ok: true, mark: "ta-dialect-v1", text: out, lines: out.split("\n").filter(Boolean) }); }
 if ("export_data" === o) { let stories = []; try { const _st = await getStorageText("stories.json", 900000); stories = _st ? (JSON.parse(_st).stories || []) : []; } catch (e) {} const esc = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; const head = ["id","title","status","rating","youtube","views","targetDate","updatedAt"]; const rows = stories.map(x => [x.id, x.title, x.status, x.ratings && x.ratings.final != null ? x.ratings.final : "", x.links && x.links.youtube || "", x.viewsLog && x.viewsLog.length ? x.viewsLog[x.viewsLog.length-1].views : 0, x.targetDate || "", x.updatedAt || ""].map(esc).join(",")); const csv = head.join(",") + "\n" + rows.join("\n"); return s.json({ ok: true, mark: "ta-export-v1", csv, json: JSON.stringify({ stories }, null, 1), count: stories.length }); }
@@ -571,7 +571,7 @@ async function runSetupSteps(state, ga4Raw, gtmRaw) {
     if (existing) steps.push(setupStep("vapid", true, "مفاتيح الإشعارات جاهزة من قبل (" + (existing.source === "env" ? "متغيرات السيرفر" : "محفوظة على السيرفر") + ")"));
     else {
       const keys = vapidGenerate();
-      const stored = await memWriteJson(VAPID_FILE, vapidDocEncode(keys), "T_a vapid keys (encrypted)");
+      const stored = await memWriteJson(VAPID_FILE, vapidDocEncode(keys), "زيكو vapid keys (encrypted)");
       const envPub = await setVercelEnv("VAPID_PUBLIC_KEY", keys.publicKey);
       const envPriv = await setVercelEnv("VAPID_PRIVATE_KEY", keys.privateKey);
       steps.push(setupStep("vapid", stored, stored ? "اتولدت مفاتيح الإشعارات واتحفظت مشفرة على السيرفر" + (envPub && envPriv ? " + اتضبطت في متغيرات Vercel" : " (متغيرات Vercel ما اتأكدتش — الشغل شغال من الحفظ السيرفري)") : "حفظ المفاتيح على السيرفر فشل — جرّب تاني"));
@@ -590,9 +590,9 @@ async function runSetupSteps(state, ga4Raw, gtmRaw) {
         else {
           const cfg = await memReadJson("telegram.json", {});
           cfg.chatId = found.chatId; cfg.discoveredFrom = found.from; cfg.discoveredAt = new Date().toISOString();
-          await memWriteJson("telegram.json", cfg, "T_a telegram chat discovered (setup)");
+          await memWriteJson("telegram.json", cfg, "زيكو telegram chat discovered (setup)");
           await setVercelEnv("TELEGRAM_CHAT_ID", found.chatId);
-          const tr = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: found.chatId, text: "✅ إكمال إعداد T_a — بوت بطاطس وصل بنجاح. إشعارات النشر والمراحل هتوصلك هنا." }) }, 10000).then(x => x.json()).catch(() => ({}));
+          const tr = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: found.chatId, text: "✅ إكمال إعداد زيكو — بوت بطاطس وصل بنجاح. إشعارات النشر والمراحل هتوصلك هنا." }) }, 10000).then(x => x.json()).catch(() => ({}));
           await secLog("setup_telegram", tr.ok ? "اكتشاف+اختبار نجح (" + maskChatId(found.chatId) + ")" : "الاختبار فشل");
           steps.push(setupStep("telegram", !!tr.ok, tr.ok ? "اتكتشفت المحادثة ورسالة الاختبار وصلت" : "اتكتشفت المحادثة بس رسالة الاختبار فشلت — اتأكد إنك بدأت المحادثة بـ/start"));
         }
@@ -609,7 +609,7 @@ async function runSetupSteps(state, ga4Raw, gtmRaw) {
     else if (!ga4Id && !gtmId) steps.push(setupStep("ga4", false, "لسه مفيش رقم GA4 — الصقه في لوحة الإعداد مرة واحدة", true));
     else if (setupStepDone(state, "ga4") && prev.ga4Id === ga4Id && prev.gtmId === gtmId) steps.push(setupStep("ga4", true, "أرقام التحليلات محفوظة من قبل: " + [ga4Id, gtmId].filter(Boolean).join(" · ")));
     else {
-      const okW = await memWriteJson("ga4.json", { ...prev, ga4Id, gtmId }, "T_a analytics settings (setup)");
+      const okW = await memWriteJson("ga4.json", { ...prev, ga4Id, gtmId }, "زيكو analytics settings (setup)");
       const back = await memReadJson("ga4.json", {});
       const confirmed = okW && back.ga4Id === ga4Id && back.gtmId === gtmId;
       steps.push(setupStep("ga4", confirmed, confirmed ? "اتحفظت أرقام التحليلات واتأكدت القراءة: " + [ga4Id, gtmId].filter(Boolean).join(" · ") : "الحفظ ما اتأكدش — جرّب تاني"));
@@ -641,7 +641,7 @@ if ("setup_run" === o) {
   const state = await memReadJson(SETUP_STATE_FILE, {});
   const steps = await runSetupSteps(state, _b.ga4Id, _b.gtmId);
   const next = setupStateMerge(state, steps);
-  await memWriteJson(SETUP_STATE_FILE, next, "T_a setup state (manual run)");
+  await memWriteJson(SETUP_STATE_FILE, next, "زيكو setup state (manual run)");
   await secLog("setup_run", steps.map(x => x.id + ":" + (x.ok ? "ok" : "fail")).join(" "));
   const summary = setupSummary(steps);
   return s.json({ ok: true, mark: SETUP_MARK, steps, summary, state: next, google: await googleStatusInfo().then(g => ({ linked: g.linked, clientReady: g.clientReady, scopes: g.scopes, linkedAt: g.linkedAt })) });
@@ -659,7 +659,7 @@ if ("setup_auto" === o) {
   }
   const steps = await runSetupSteps(state, _b.ga4Id, _b.gtmId);
   const next = setupStateMerge(state, steps);
-  await memWriteJson(SETUP_STATE_FILE, next, "T_a setup state (auto run)");
+  await memWriteJson(SETUP_STATE_FILE, next, "زيكو setup state (auto run)");
   await secLog("setup_auto", steps.map(x => x.id + ":" + (x.ok ? "ok" : "fail")).join(" ") + " serverDone:" + next.serverDone);
   const summary = setupSummary(steps);
   return s.json({ ok: true, mark: SETUP_AUTO_MARK, ran: true, steps, summary, line: setupSummaryLine(summary, setupTaps(steps, !!_b.pushGranted)), state: next, google: { linked: gLinked, clientReady: gReady, scopes: _gsi.scopes, linkedAt: _gsi.linkedAt } });
@@ -668,7 +668,7 @@ if ("banners_get" === o) { const doc = await memReadJson("banners.json", { banne
 if ("banners_put" === o) { const doc = await memReadJson("banners.json", { banners: [] }); if (req.body.deleteId) doc.banners = doc.banners.filter(x => x.id !== req.body.deleteId); else { const b = req.body.banner || {}; const nt = { id: String(b.id || ("bn" + Date.now().toString(36))), text: String(b.text || "").slice(0, 200), link: String(b.link || "").slice(0, 500), kind: ["story", "quiz", "live", "info"].includes(b.kind) ? b.kind : "info", start: String(b.start || "").slice(0, 30), end: String(b.end || "").slice(0, 30), enabled: b.enabled !== false }; const i = doc.banners.findIndex(x => x.id === nt.id); if (i >= 0) doc.banners[i] = nt; else doc.banners.unshift(nt); } await memWriteJson("banners.json", doc); return s.json({ ok: true, mark: "ta-banners-v1", banners: doc.banners }); }
 if ("adsense_txt" === o) { const cfg = await memReadJson("ga4.json", {}); const pid = String(cfg.adsenseId || "").replace(/[^0-9]/g, ""); if (!pid) return s.json({ ok: false, error: "حط رقم ناشر AdSense في الإعدادات الأول" }); const txt = "google.com, pub-" + pid + ", DIRECT, f08c47fec0942fa0"; const okW = await _putUpsert("ads.txt", txt, "text/plain"); return s.json({ ok: okW, mark: "ta-adsense-v1", url: pubUrl("ads.txt"), txt, note: "حط الملف في جذر موقعك العام" }); }
 if ("uptime_get" === o) { const doc = await memReadJson("uptime.json", { checks: [] }); return s.json({ ok: true, mark: "ta-uptime-v1", checks: (doc.checks || []).slice(0, 50) }); }
-if ("uptime_check" === o) { const targets = [["T_a", "https://zx-assistant-thigo3.vercel.app/version.json"], ["المنصة العامة", "https://batatas-public-thigo3.vercel.app"], ["صفحة البحث", "https://zx-assistant-thigo3.vercel.app/search.html"]]; const results = []; for (const [name, url] of targets) { const t0 = Date.now(); try { const r = await tfetch(url, {}, 8000); results.push({ name, url, ok: r.ok, status: r.status, ms: Date.now() - t0 }); } catch (e) { results.push({ name, url, ok: false, status: 0, ms: Date.now() - t0 }); } } const doc = await memReadJson("uptime.json", { checks: [] }); doc.checks.unshift({ at: new Date().toISOString(), results }); doc.checks = doc.checks.slice(0, 200); await memWriteJson("uptime.json", doc); return s.json({ ok: true, mark: "ta-uptime-v1", results }); }
+if ("uptime_check" === o) { const targets = [["زيكو", "https://zx-assistant-thigo3.vercel.app/version.json"], ["المنصة العامة", "https://batatas-public-thigo3.vercel.app"], ["صفحة البحث", "https://zx-assistant-thigo3.vercel.app/search.html"]]; const results = []; for (const [name, url] of targets) { const t0 = Date.now(); try { const r = await tfetch(url, {}, 8000); results.push({ name, url, ok: r.ok, status: r.status, ms: Date.now() - t0 }); } catch (e) { results.push({ name, url, ok: false, status: 0, ms: Date.now() - t0 }); } } const doc = await memReadJson("uptime.json", { checks: [] }); doc.checks.unshift({ at: new Date().toISOString(), results }); doc.checks = doc.checks.slice(0, 200); await memWriteJson("uptime.json", doc); return s.json({ ok: true, mark: "ta-uptime-v1", results }); }
 if ("headers_check" === o) { const url = String(req.body.url || "https://zx-assistant-thigo3.vercel.app"); if (!/^https:\/\//.test(url)) return s.status(400).json({ error: "رابط https مطلوب" }); try { const r = await fetch(url, { redirect: "follow" }); const h = r.headers; const checks = [["Content-Security-Policy", !!h.get("content-security-policy")], ["Strict-Transport-Security", !!h.get("strict-transport-security")], ["X-Frame-Options", !!h.get("x-frame-options")], ["X-Content-Type-Options", !!h.get("x-content-type-options")], ["Referrer-Policy", !!h.get("referrer-policy")], ["Permissions-Policy", !!h.get("permissions-policy")]]; const score = checks.filter(c => c[1]).length; return s.json({ ok: true, mark: "ta-headers-v1", url, checks: checks.map(c => ({ header: c[0], pass: c[1] })), score: score + "/" + checks.length }); } catch (e) { return s.status(502).json({ error: "الفحص فشل" }); } }
 if ("vuln_scan" === o) { try { const pkg = await fetch("https://raw.githubusercontent.com/atefgame22-bit/ta-assistant/main/package.json").then(x => x.json()).catch(() => null); const deps = Object.assign({}, pkg && pkg.dependencies || {}, pkg && pkg.devDependencies || {}); const names = Object.keys(deps); if (!names.length) return s.json({ ok: true, mark: "ta-vuln-v1", total: 0, note: "مفيش تبعيات npm — السطح صغير" }); const queries = names.map(n => ({ package: { name: n, ecosystem: "npm" }, version: String(deps[n]).replace(/^[^0-9]*/, "") })); const r = await fetch("https://api.osv.dev/v1/querybatch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queries }) }).then(x => x.json()).catch(() => null); const results = (r && r.results) || []; const vulns = []; results.forEach((res, i) => { (res.vulns || []).forEach(v => vulns.push({ pkg: names[i], id: v.id, severity: (v.severity && v.severity[0] && v.severity[0].score) || "unknown" })); }); const sev = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 }; vulns.forEach(v => { const s2 = String(v.severity).toLowerCase(); if (s2.includes("critical") || parseFloat(s2) >= 9) sev.critical++; else if (s2.includes("high") || parseFloat(s2) >= 7) sev.high++; else if (s2.includes("medium") || parseFloat(s2) >= 4) sev.medium++; else if (s2.includes("low")) sev.low++; else sev.unknown++; }); return s.json({ ok: true, mark: "ta-vuln-v1", total: vulns.length, severity: sev, vulns: vulns.slice(0, 20), note: "فحص OSV — نفس قاعدة npm audit" }); } catch (e) { return s.status(502).json({ error: "الفحص فشل" }); } }
 if ("login_log" === o) { const log = await memReadJson("login_log.json", []); return s.json({ ok: true, mark: "ta-loginsec-v1", log: log.slice(0, 50) }); }
@@ -677,7 +677,7 @@ if ("security_log" === o) { const logins = await memReadJson("login_log.json", [
 // ---- opened permissions 2026-12-16 (Teva: «افتحي»): CI/CD logs, Slack, pipeline writes, OSV schedule ----
 const _ghApi = async (path, asText) => {
   const tok = process.env.GITHUB_TOKEN;
-  const r = await tfetch("https://api.github.com" + path, { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "User-Agent": "T_a" } }, 15000);
+  const r = await tfetch("https://api.github.com" + path, { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "User-Agent": "Ziko" } }, 15000);
   if (asText) return { ok: r.ok, status: r.status, text: await r.text().catch(() => "") };
   return { ok: r.ok, status: r.status, d: await r.json().catch(() => ({})) };
 };
@@ -700,7 +700,7 @@ if ("cicd_log" === o) {
 if ("slack_settings" === o) {
   if (req.body.clear) {
     if (!_isOwner) return s.status(403).json({ error: "لصاحب التطبيق بس" });
-    await memWriteJson(SLACK_FILE, {}, "T_a slack cleared");
+    await memWriteJson(SLACK_FILE, {}, "زيكو slack cleared");
     await secLog("slack_settings", "اتمسح رابط Slack");
     return s.json({ ok: true, mark: SLACK_MARK, configured: false });
   }
@@ -708,7 +708,7 @@ if ("slack_settings" === o) {
     if (!_isOwner) return s.status(403).json({ error: "لصاحب التطبيق بس" });
     const url = String(req.body.url).trim();
     if (!validSlackWebhook(url)) return s.status(400).json({ error: "رابط Slack شكله https://hooks.slack.com/services/..." });
-    await memWriteJson(SLACK_FILE, { enc: encSecret(url), at: new Date().toISOString() }, "T_a slack webhook");
+    await memWriteJson(SLACK_FILE, { enc: encSecret(url), at: new Date().toISOString() }, "زيكو slack webhook");
     await secLog("slack_settings", "اتحفظ رابط Slack مشفر");
     return s.json({ ok: true, mark: SLACK_MARK, configured: true, note: "اتحفظ مشفر على السيرفر — مش هيظهر تاني" });
   }
@@ -716,7 +716,7 @@ if ("slack_settings" === o) {
   return s.json({ ok: true, mark: SLACK_MARK, configured: !!(doc && doc.enc), at: (doc && doc.at) || null });
 }
 if ("slack_test" === o) {
-  const r = await slackSend("✅ اختبار T_a — إشعارات بطاطس وصلت Slack بنجاح.");
+  const r = await slackSend("✅ اختبار زيكو — إشعارات بطاطس وصلت Slack بنجاح.");
   await secLog("slack_test", r.ok ? "نجح" : "فشل " + (r.status || r.error || ""));
   if (r.skipped) return s.json({ ok: false, mark: SLACK_MARK, error: "رابط Slack مش محفوظ لسه — الصقه في الإعدادات الأول" });
   return s.json({ ok: r.ok, mark: SLACK_MARK, status: r.status || 0, error: r.error || null });
@@ -737,7 +737,7 @@ if ("pipeline_write" === o) {
       const queue = await memReadJson("publish-queue.json", []);
       const r = op === "hold_add" ? applyHold(queue, String(req.body.itemId || ""), req.body.holdHours) : applyRelease(queue, String(req.body.itemId || ""), req.body.releasedBy);
       if (!r.ok) return s.status(400).json({ error: r.error });
-      await memWriteJson("publish-queue.json", queue.slice(0, 50), "T_a pipeline hold write");
+      await memWriteJson("publish-queue.json", queue.slice(0, 50), "زيكو pipeline hold write");
       await secLog("pipeline_write", (op === "hold_add" ? "تعليق قبل النشر: " : "إفراج (" + r.item.releasedBy + "): ") + r.item.title);
       return s.json({ ok: true, mark: PIPEWRITE_MARK, item: r.item });
     }
@@ -786,7 +786,7 @@ if ("notifications" === o) {
       let presets = await memReadJson("api-presets.json", []);
       if (_b.deleteId) presets = presets.filter(x => x.id !== _b.deleteId);
       else { const p = { id: String(_b.preset && _b.preset.id || ("preset_" + Date.now().toString(36))).slice(0, 40), name: String(_b.preset && _b.preset.name || "طلب").slice(0, 80), method: String(_b.preset && _b.preset.method || "GET").slice(0, 8), url: String(_b.preset && _b.preset.url || "").slice(0, 500), headers: String(_b.preset && _b.preset.headers || "").slice(0, 2000), body: String(_b.preset && _b.preset.body || "").slice(0, 5000) }; const i = presets.findIndex(x => x.id === p.id); if (i >= 0) presets[i] = p; else presets.unshift(p); }
-      const okW = await memWriteJson("api-presets.json", presets.slice(0, 30), "T_a api presets");
+      const okW = await memWriteJson("api-presets.json", presets.slice(0, 30), "زيكو api presets");
       return s.json({ ok: okW, mark: "ta-apitester-v1", presets });
     } catch (e) { return s.status(502).json({ error: "حفظ الإعداد فشل" }); }
   }
@@ -804,7 +804,7 @@ if ("notifications" === o) {
         if (!item.title || !item.at) return s.status(400).json({ error: "العنوان والموعد مطلوبين" });
         const i = queue.findIndex(x => x.id === item.id); if (i >= 0) queue[i] = item; else queue.unshift(item);
       }
-      const okW = await memWriteJson("publish-queue.json", queue.slice(0, 50), "T_a publish queue");
+      const okW = await memWriteJson("publish-queue.json", queue.slice(0, 50), "زيكو publish queue");
       return s.json({ ok: okW, mark: "ta-pubqueue-v1", queue, note: "التنفيذ بيعدي على بوابات النشر الحالية (9+ وكلمة تيفا) — الجدولة تجهيز وتذكير بس" });
     } catch (e) { return s.status(502).json({ error: "حفظ الجدولة فشل" }); }
   }
@@ -824,7 +824,7 @@ if ("notifications" === o) {
       const q = String(_b.q || a || "").trim(); if (!q) return s.status(400).json({ error: "اكتب كلمة البحث" });
       const kind = _b.kind === "audio" ? "audio" : "images";
       const url = "https://api.openverse.org/v1/" + kind + "/?q=" + encodeURIComponent(q) + "&license_type=all&per_page=12";
-      const j = await tfetch(url, { headers: { "User-Agent": "T_a/1.0" } }, 12000).then(x => x.json()).catch(() => ({}));
+      const j = await tfetch(url, { headers: { "User-Agent": "Ziko/1.0" } }, 12000).then(x => x.json()).catch(() => ({}));
       const items = (j.results || []).map(x => ({ title: String(x.title || "").slice(0, 100), url: x.url || "", thumb: x.thumbnail || x.url || "", license: String(x.license || "").toUpperCase(), creator: String(x.creator || "").slice(0, 60), source: String(x.source || "").slice(0, 40), foreign: x.foreign_landing_url || "" })).filter(x => x.url);
       return s.json({ ok: true, mark: "ta-stock-v1", kind, items, note: "وسائط مجانية من Openverse — راجع الترخيص قبل الاستخدام التجاري" });
     } catch (e) { return s.status(502).json({ error: "بحث الوسائط فشل" }); }
@@ -938,7 +938,7 @@ if ("notifications" === o) {
       { name: "RSCode (محرر كود الفريق)", endpoint: "github.com/rokartur/rscode", configured: true, note: "VS Code بـ Rust — تحميل رسمي من GitHub Releases أو rscode.app بس؛ rscode.dev وrscode.org مزيفين" },
     ];
     const tests = {};
-    try { const r = await tfetch("https://api.openverse.org/v1/images/?q=test&per_page=1", { headers: { "User-Agent": "T_a/1.0" } }, 6000); tests.openverse = r.ok; } catch { tests.openverse = false; }
+    try { const r = await tfetch("https://api.openverse.org/v1/images/?q=test&per_page=1", { headers: { "User-Agent": "Ziko/1.0" } }, 6000); tests.openverse = r.ok; } catch { tests.openverse = false; }
     try { const r = await tfetch("https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.23&current=temperature_2m", {}, 6000); tests.openmeteo = r.ok; } catch { tests.openmeteo = false; }
     return s.json({ ok: true, mark: "ta-apiregistry-v1", services: svc, tests, testedAt: new Date().toISOString(), note: "مفيش مفاتيح محفوظة في ملفات — الحالة من متغيرات السيرفر بس" });
   }
@@ -963,7 +963,7 @@ if ("notifications" === o) {
   if ("pipeline_toggle" === o) {
     try {
       let state = await memReadJson("automation-state.json", {});
-      if (_b.enabled != null) { state.pipelineDaily = !!_b.enabled; await memWriteJson("automation-state.json", state, "T_a pipeline toggle"); }
+      if (_b.enabled != null) { state.pipelineDaily = !!_b.enabled; await memWriteJson("automation-state.json", state, "زيكو pipeline toggle"); }
       return s.json({ ok: true, mark: "ta-pipeline-v1", enabled: state.pipelineDaily !== false });
     } catch (e) { return s.status(502).json({ error: "حفظ الإعداد فشل" }); }
   }
@@ -1037,8 +1037,8 @@ if ("notifications" === o) {
     const gtmId = String(_b.gtmId || "").trim().toUpperCase();
     if (ga4Id && !validGa4Id(ga4Id)) return s.status(400).json({ error: "رقم GA4 شكله G-XXXXXXXXXX" });
     if (gtmId && !/^GTM-[A-Z0-9]{5,12}$/.test(gtmId)) return s.status(400).json({ error: "رقم GTM شكله GTM-XXXXXXX" });
-    const _prev = await memReadJson("ga4.json", {}); const okW = await memWriteJson("ga4.json", { ga4Id, gtmId, ga4PropertyId: String(_b.ga4PropertyId || _prev.ga4PropertyId || "").replace(/[^0-9]/g, ""), metaPixel: String(_b.metaPixel || _prev.metaPixel || "").replace(/[^0-9]/g, ""), tiktokPixel: String(_b.tiktokPixel || _prev.tiktokPixel || "").replace(/[^a-zA-Z0-9]/g, ""), pinterestTag: String(_b.pinterestTag || _prev.pinterestTag || "").replace(/[^0-9]/g, ""), adsenseId: String(_b.adsenseId || _prev.adsenseId || "").replace(/[^0-9]/g, ""), adsenseEnabled: _b.adsenseEnabled != null ? !!_b.adsenseEnabled : !!_prev.adsenseEnabled }, "T_a analytics settings");
-    return s.json({ ok: okW, mark: "ta-gtm-v1", ga4Id, gtmId, note: "بيتحقن في الصفحات العامة اللي T_a بينشرها بس — مش في التطبيق الخاص" });
+    const _prev = await memReadJson("ga4.json", {}); const okW = await memWriteJson("ga4.json", { ga4Id, gtmId, ga4PropertyId: String(_b.ga4PropertyId || _prev.ga4PropertyId || "").replace(/[^0-9]/g, ""), metaPixel: String(_b.metaPixel || _prev.metaPixel || "").replace(/[^0-9]/g, ""), tiktokPixel: String(_b.tiktokPixel || _prev.tiktokPixel || "").replace(/[^a-zA-Z0-9]/g, ""), pinterestTag: String(_b.pinterestTag || _prev.pinterestTag || "").replace(/[^0-9]/g, ""), adsenseId: String(_b.adsenseId || _prev.adsenseId || "").replace(/[^0-9]/g, ""), adsenseEnabled: _b.adsenseEnabled != null ? !!_b.adsenseEnabled : !!_prev.adsenseEnabled }, "زيكو analytics settings");
+    return s.json({ ok: okW, mark: "ta-gtm-v1", ga4Id, gtmId, note: "بيتحقن في الصفحات العامة اللي زيكو بينشرها بس — مش في التطبيق الخاص" });
   }
 
   if ("script_localize" === o) {
@@ -1060,7 +1060,7 @@ if ("notifications" === o) {
   if ("telegram_settings" === o) {
     try {
       const cfg = await memReadJson("telegram.json", {});
-      if (_b.channelId != null) { cfg.channelId = String(_b.channelId).slice(0, 60); await memWriteJson("telegram.json", cfg, "T_a telegram settings"); }
+      if (_b.channelId != null) { cfg.channelId = String(_b.channelId).slice(0, 60); await memWriteJson("telegram.json", cfg, "زيكو telegram settings"); }
       return s.json({ ok: true, mark: "ta-telegram-v1", channelId: cfg.channelId || "", chatId: cfg.chatId || process.env.TELEGRAM_CHAT_ID || "", chatDiscovered: !!cfg.chatId, discoveredFrom: cfg.discoveredFrom || "", tokenSet: !!process.env.TELEGRAM_BOT_TOKEN, note: "توكن البوت بيتحط في متغيرات Vercel (TELEGRAM_BOT_TOKEN) من شاشاتك — عمره ما بيظهر هنا ولا بيتبعت في الشات" });
     } catch (e) { return s.status(502).json({ error: "إعدادات تيليجرام فشلت" }); }
   }
@@ -1073,7 +1073,7 @@ if ("notifications" === o) {
       if (!found) return s.json({ ok: true, mark: TGDISCOVER_MARK, configured: true, found: false, note: "مفيش رسايل للبوت لسه — افتح البوت في تيليجرام وابعت /start، وبعدين دوس اكتشاف تاني" });
       const cfg = await memReadJson("telegram.json", {});
       cfg.chatId = found.chatId; cfg.discoveredFrom = found.from; cfg.discoveredAt = new Date().toISOString();
-      await memWriteJson("telegram.json", cfg, "T_a telegram chat discovered");
+      await memWriteJson("telegram.json", cfg, "زيكو telegram chat discovered");
       let envStored = false;
       if (process.env.VERCEL_TOKEN && process.env.VERCEL_PROJECT_ID) {
         try {
@@ -1095,7 +1095,7 @@ if ("notifications" === o) {
       const cfg = await memReadJson("telegram.json", {});
       const chatId = String(cfg.chatId || process.env.TELEGRAM_CHAT_ID || cfg.channelId || "");
       if (!chatId) return s.json({ ok: false, mark: TGDISCOVER_MARK, error: "رقم المحادثة مش معروف لسه — ابعت /start للبوت ودوس «اكتشاف رقم المحادثة»" });
-      const r = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text: "✅ اختبار T_a — بوت بطاطس وصل بنجاح. إشعارات النشر والمراحل هتوصلك هنا." }) }, 10000).then(x => x.json()).catch(() => ({}));
+      const r = await tfetch("https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text: "✅ اختبار زيكو — بوت بطاطس وصل بنجاح. إشعارات النشر والمراحل هتوصلك هنا." }) }, 10000).then(x => x.json()).catch(() => ({}));
       await secLog("telegram_test", r.ok ? "نجح (" + maskChatId(chatId) + ")" : "فشل");
       return s.json({ ok: !!r.ok, mark: TGDISCOVER_MARK, messageId: r.result && r.result.message_id, error: r.ok ? null : "الإرسال فشل — اتأكد إنك بدأت المحادثة مع البوت بـ/start" });
     } catch (e) { return s.status(502).json({ error: "الاختبار فشل" }); }
@@ -1118,8 +1118,8 @@ if ("notifications" === o) {
     await probe("Gemini", async () => { const r = await _gem({ body: { contents: [{ parts: [{ text: "قول: تمام" }] }], generationConfig: { maxOutputTokens: 50 } }, timeoutMs: 15000 }); return !!(r && r.text); });
     await probe("Groq", async () => { const r = await tfetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + E.GROQ_API_KEY } }, 8000); return r.ok; });
     await probe("Supabase", async () => { const r = await tfetch(E.SUPABASE_URL + "/rest/v1/messages?select=id&limit=1", { headers: { apikey: E.SUPABASE_KEY, Authorization: "Bearer " + E.SUPABASE_KEY } }, 8000); return r.ok; });
-    await probe("GitHub", async () => { const r = await tfetch("https://api.github.com/user", { headers: { Authorization: "Bearer " + E.GITHUB_TOKEN, "User-Agent": "T_a" } }, 8000); return r.ok; });
-    await probe("Openverse", async () => (await tfetch("https://api.openverse.org/v1/images/?q=test&per_page=1", { headers: { "User-Agent": "T_a/1.0" } }, 8000)).ok);
+    await probe("GitHub", async () => { const r = await tfetch("https://api.github.com/user", { headers: { Authorization: "Bearer " + E.GITHUB_TOKEN, "User-Agent": "Ziko" } }, 8000); return r.ok; });
+    await probe("Openverse", async () => (await tfetch("https://api.openverse.org/v1/images/?q=test&per_page=1", { headers: { "User-Agent": "Ziko/1.0" } }, 8000)).ok);
     await probe("Open-Meteo", async () => (await tfetch("https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.23&current=temperature_2m", {}, 8000)).ok);
     await probe("LibreTranslate", async () => { const r = await tfetch("https://libretranslate.com/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: "hello", source: "en", target: "ar" }) }, 8000); return r.ok; });
     out.push({ name: "Vercel", ok: !!E.VERCEL_TOKEN, ms: 0, note: E.VERCEL_TOKEN ? "مضبوط" : "مش مضبوط" });
@@ -1127,7 +1127,7 @@ if ("notifications" === o) {
     out.push({ name: "Telegram", ok: !!E.TELEGRAM_BOT_TOKEN, ms: 0, note: E.TELEGRAM_BOT_TOKEN ? "التوكن مضبوط" : "حطه من الخزنة" });
     const log = await memReadJson("health-log.json", []);
     log.unshift({ at: new Date().toISOString(), results: out.map(x => ({ name: x.name, ok: x.ok, ms: x.ms })) });
-    await memWriteJson("health-log.json", log.slice(0, 50), "T_a health log");
+    await memWriteJson("health-log.json", log.slice(0, 50), "زيكو health log");
     return s.json({ ok: true, mark: "ta-health-v1", results: out, testedAt: new Date().toISOString() });
   }
   if("fetch_url"===o){
@@ -1201,7 +1201,7 @@ if ("notifications" === o) {
         let up=await putStorage(name,content,"text/markdown; charset=utf-8");
         if(!up.ok){ name=nextVersionName([...existing,name],src); up=await putStorage(name,content,"text/markdown; charset=utf-8"); }
         if(!up.ok) return s.status(502).json({error:"الحفظ فشل ("+up.status+") — الأصل المقفول ما اتلمسش"});
-        const hp=await hubPost("✏️ T_a عدّل حزمة برومبت: "+src+" ← نسخة جديدة "+name+(note?"\nالتغيير: "+note:"")+"\nالأصل المقفول زي ما هو — النسخة الجديدة للمراجعة قبل أي توليد.");
+        const hp=await hubPost("✏️ زيكو عدّل حزمة برومبت: "+src+" ← نسخة جديدة "+name+(note?"\nالتغيير: "+note:"")+"\nالأصل المقفول زي ما هو — النسخة الجديدة للمراجعة قبل أي توليد.");
         return s.json({ok:true,mark:_grantMark,name,url:pubUrl(name),hubId:hp.id,ms:Date.now()-t0});
       }
       if("slate_sync"===o){
@@ -1319,7 +1319,7 @@ async function ytKey(){
         const gm=raw.match(/(?:github\.com\/)?([\w.-]+)\/([\w.-]+)/);
         if(!gm) return s.status(400).json({error:"حط رابط مستودع GitHub أو owner/repo"});
         const repo=gm[1]+"/"+gm[2].replace(/\.git$/,"");
-        const H={"User-Agent":"T_a/1.0","Accept":"application/vnd.github+json"};
+        const H={"User-Agent":"Ziko/1.0","Accept":"application/vnd.github+json"};
         const meta=await tfetch("https://api.github.com/repos/"+repo,{headers:H},8000).then(x=>x.json()).catch(()=>({}));
         if(!meta||!meta.full_name) return s.status(404).json({error:"المستودع مش لاقيه أو خاص"});
         const rd=await tfetch("https://api.github.com/repos/"+repo+"/readme",{headers:{...H,"Accept":"application/vnd.github.raw+json"}},8000).then(x=>x.ok?x.text():"").catch(()=>"");
@@ -1347,14 +1347,14 @@ async function ytKey(){
     if(cached) return s.json({...cached,cached:true,ms:Date.now()-t0});
     const lang=/[\u0600-\u06FF]/.test(q)?"ar":"en";
     const [wiki,ddg,ddgHtml]=await Promise.all([
-      tfetch(`https://${lang}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=5&format=json`,{headers:{"User-Agent":"T_a/1.0"}},6000).then(x=>x.json()).catch(()=>[]),
-      tfetch("https://api.duckduckgo.com/?q="+encodeURIComponent(q)+"&format=json&no_html=1&skip_disambig=1",{headers:{"User-Agent":"T_a/1.0"}},6000).then(x=>x.json()).catch(()=>({})),
+      tfetch(`https://${lang}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=5&format=json`,{headers:{"User-Agent":"Ziko/1.0"}},6000).then(x=>x.json()).catch(()=>[]),
+      tfetch("https://api.duckduckgo.com/?q="+encodeURIComponent(q)+"&format=json&no_html=1&skip_disambig=1",{headers:{"User-Agent":"Ziko/1.0"}},6000).then(x=>x.json()).catch(()=>({})),
       tfetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(q),{headers:{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36","Accept-Language":"ar,en;q=0.8"}},7000).then(x=>x.text()).catch(()=>"")
     ]);
     let wikiData=wiki, wikiLang=lang;
     if(!((wikiData&&wikiData[1])||[]).length){
       const alt=lang==="ar"?"en":"ar";
-      const w2=await tfetch(`https://${alt}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=5&format=json`,{headers:{"User-Agent":"T_a/1.0"}},5000).then(x=>x.json()).catch(()=>[]);
+      const w2=await tfetch(`https://${alt}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=5&format=json`,{headers:{"User-Agent":"Ziko/1.0"}},5000).then(x=>x.json()).catch(()=>[]);
       if(((w2&&w2[1])||[]).length){wikiData=w2;wikiLang=alt;}
     }
     const out=[],seen=new Set();
@@ -1379,7 +1379,7 @@ async function ytKey(){
     const score=r=>{const hay=(r.title+" "+r.snippet).toLowerCase();return terms.reduce((acc,w)=>acc+(hay.includes(w)?1:0),0)+(r.source==="Wikipedia"?0.5:0)+(r.source==="DuckDuckGo"?1:0)};
     out.sort((x,y)=>score(y)-score(x));
     if(titles[0]){
-      const sum=await tfetch(`https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titles[0])}`,{headers:{"User-Agent":"T_a/1.0"}},5000).then(x=>x.json()).catch(()=>({}));
+      const sum=await tfetch(`https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titles[0])}`,{headers:{"User-Agent":"Ziko/1.0"}},5000).then(x=>x.json()).catch(()=>({}));
       const hit=out.find(x=>x.title===titles[0]);
       if(hit&&sum&&sum.extract) hit.snippet=strip(sum.extract).slice(0,500);
     }

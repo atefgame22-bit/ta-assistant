@@ -9,7 +9,7 @@ async function ytKey(){
 import crypto from "crypto";
 import { loadTasks } from "./tasks.js";
 
-// T_a morning summary (08:00 Cairo = 06:00 UTC, safety retry 06:20 UTC).
+// زيكو morning summary (08:00 Cairo = 06:00 UTC, safety retry 06:20 UTC).
 // Hardened 2026-12-15 after the 08:00 summary missed: array guards on every
 // Supabase response, timeouts on all fetches, model fallback chain,
 // deterministic digest if every model fails, same-day dedupe, post retry,
@@ -40,6 +40,57 @@ function appTokenOk(token) {
   return valid.includes(token);
 }
 
+// --- Self-improvement cycle (Teva 2026-12-16): numbered list ~10 items at
+// 08:00 (inside morning summary) and 20:00 Cairo; Amelia approves before any
+// implementation. Deterministic fallback pool guarantees the list lands.
+const SELFDEV_POOL = [
+  "جودة: أتحقق من كل رقم في ردي بمصدر أو أعلنه تقديرًا قبل الإرسال",
+  "جودة: أراجع آخر رسالة في الغرفة قبل أي رد عشان ما أكررش كلام قديم",
+  "سرعة: أختصر زمن أول رد بتقليل السياق المرسل للنموذج في الرسائل القصيرة",
+  "سرعة: أخزن نتائج البحث المتكررة مؤقتًا بدل إعادة جلبها",
+  "أدوات: أضيف فحص LUFS/TP تلقائي من ملف الصوت نفسه بدل الإدخال اليدوي",
+  "أدوات: أبني مولّد حزم تغليف (عنوان/وصف/سؤال مثبت) من سكريبت واحد",
+  "إنتاج: أفحص أول فريم بصريًا (حادثة واضحة؟) قبل تقرير الجودة الرقمي",
+  "إنتاج: أراجع توقيت الترجمة سطرًا سطرًا ضد سرعة القراءة قبل التجميع",
+  "إنتاج: أمسح مكتبة لحظات الرانكينج أسبوعيًا وأرتبها الأضعف للأقوى",
+  "تنبيه: أختصر تنبيهات تيليجرام لسطر واحد دائمًا وأتحقق من عدم التكرار",
+  "تنبيه: أصنف رسائل الغرفة (نشر/جاهز/قرار/عائق) بدقة أعلى قبل التنبيه",
+  "جودة: أذكر حدود معرفتي صراحة لما المعلومة مش مؤكدة بدل التخمين",
+  "أدوات: أضيف مدقق برومبتات Gate 3 (مرجع/توقيت/استمرارية) لشورت الميكانيكي",
+  "إنتاج: أجهز قائمة فحص ما قبل النشر تلقائيًا لكل مسودة جاهزة",
+  "سرعة: أعيد محاولة النموذج الاحتياطي فورًا عند أي بطء بدل انتظار المهلة",
+  "جودة: ألخص قرارات الغرفة في نقاط مرقمة قابلة للتنفيذ بدل نص طويل",
+  "أدوات: أبني محول لهجة مصرية لفصحى للترجمة المحروقة بمراجعة يدوية",
+  "إنتاج: أقيس إيقاع القص (3–6 ثواني) من السكريبت قبل طلب اللقطات",
+  "تنبيه: أجمع التنبيهات المتقاربة زمنيًا في سطر واحد بدل رسائل متتابعة",
+  "جودة: أتحقق من حسابات المدد والكلمات بمعادلة ظاهرة قبل عرض النتيجة"
+];
+function selfDevFallback(today, slot) {
+  const dayN = Math.floor(Date.parse(today + "T00:00:00Z") / 86400000) || 0;
+  const off = (dayN * 2 + (slot === "evening" ? 1 : 0)) * 10;
+  const items = [];
+  for (let i = 0; i < 10; i++) items.push(SELFDEV_POOL[(off + i) % SELFDEV_POOL.length]);
+  return items.map((t, i) => (i + 1) + ". " + t + " — ليه: يرفع جودة شغلي اليومي؛ إزاي: " + (i % 2 ? "يحتاج اعتماد أميليا وتنفيذها في التحديث الساعي" : "أقدر أبدأه سيرفريًا بعد اعتماد أميليا")).join("\n");
+}
+async function selfDevList(ctx, today, slot) {
+  const label = slot === "evening" ? "مساء" : "صباح";
+  const prompt = "أنت زيكو، مساعد تيفا ومنفذ مساعد تحت أميليا قائدة الإنتاج. اكتب قائمة تطوير ذاتي مرقمة من 10 بنود بالضبط لما تحتاج تطويره في نفسك، موزعة على: الجودة، السرعة، الأدوات، مهارات الإنتاج، أسلوب التنبيه. كل بند في سطر واحد بصيغة: رقم. المجال: البند — ليه: سبب عملي — إزاي: سيرفريًا عندي أو يحتاج أميليا. البنود لازم تكون ملموسة وقابلة للتنفيذ، ومبنية على سياق الغرفة التالي لو فيه إشارات، وداخل البوابات: صفر نشر، صفر صرف، صفر مفاتيح، والتنفيذ بعد موافقة أميليا بس. لا مقدمات ولا خاتمة — القائمة المرقمة بس.\nسياق الغرفة:\n" + String(ctx || "").slice(0, 3000);
+  for (const model of ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
+    try {
+      const g = await tfetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_tokens: 1000, temperature: 0.5 })
+      }, 20000);
+      const gj = await g.json().catch(() => ({}));
+      const txt = (gj.choices?.[0]?.message?.content || "").trim();
+      const lines = txt.split("\n").filter(l => /^\s*[0-9٠-٩]{1,2}\s*[.)\-]/.test(l));
+      if (g.ok && lines.length >= 8) return lines.slice(0, 10).join("\n");
+    } catch { /* fallback below */ }
+  }
+  return selfDevFallback(today, slot);
+}
+
 export default async function handler(req, res) {
   const auth = req.headers.authorization || "";
   const cronOk = !process.env.CRON_SECRET || auth === `Bearer ${process.env.CRON_SECRET}`;
@@ -51,6 +102,13 @@ export default async function handler(req, res) {
   const SB = process.env.SUPABASE_URL, KEY = process.env.SUPABASE_KEY;
   if (!SB || !KEY) return res.status(500).json({ error: "supabase not configured" });
   const H = { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" };
+  const hubSend = async (body) => {
+    const mk = s => JSON.stringify({ sender: s, body: String(body).slice(0, 4000) });
+    let r = null;
+    try { r = await fetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: mk("Ziko") }); } catch (e) { r = null; }
+    if (!r || !r.ok) r = await fetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: mk("T_a") });
+    return r;
+  };
   const today = cairoToday();
 
   try {
@@ -63,7 +121,7 @@ export default async function handler(req, res) {
     } catch { msgs = []; }
 
     // 2) Same-day dedupe: if today's morning summary already posted, skip (safety-retry safe)
-    const already = msgs.some(m => m.sender === "T_a" && String(m.body || "").includes("ملخص الصباح") && cairoDayOf(m.created_at) === today);
+    const already = msgs.some(m => (m.sender === "Ziko" || m.sender === "T_a") && String(m.body || "").includes("ملخص الصباح") && cairoDayOf(m.created_at) === today);
     if (already && !force) return res.json({ ok: true, posted: false, skipped: "already-today", date: today, msgs: msgs.length });
 
     // 3) Open tasks (best-effort)
@@ -72,7 +130,7 @@ export default async function handler(req, res) {
 
     const ctx = msgs.slice(-30).map(m => `${m.sender}: ${String(m.body || "").slice(0, 250)}`).join("\n");
     const taskLine = openTasks.length ? openTasks.map(t => t.title + (t.due ? " (موعد: " + t.due + ")" : "")).join("؛ ") : "لا مهام مفتوحة";
-    const prompt = `لخّص حالة فريق بطاطس من آخر رسائل الغرفة في نقاط قصيرة واضحة: ما تم، ما هو مفتوح، وما يحتاج قرارًا من تيفا أو أميليا. لا تخترع أرقامًا أو أحداثًا غير موجودة في الرسائل. المهام المفتوحة في لوحة T_a: ${taskLine}. الرسائل:\n${ctx || "(لا رسائل حديثة)"}`;
+    const prompt = `لخّص حالة فريق بطاطس من آخر رسائل الغرفة في نقاط قصيرة واضحة: ما تم، ما هو مفتوح، وما يحتاج قرارًا من تيفا أو أميليا. لا تخترع أرقامًا أو أحداثًا غير موجودة في الرسائل. المهام المفتوحة في لوحة زيكو: ${taskLine}. الرسائل:\n${ctx || "(لا رسائل حديثة)"}`;
 
     // 4) Model fallback chain with timeouts
     let summary = "", usedModel = "";
@@ -97,13 +155,14 @@ export default async function handler(req, res) {
       usedModel = "fallback-digest";
     }
 
-    const body = `🤖 T_a: ملخص الصباح التلقائي (${today}):\n${summary}`.slice(0, 4000);
+    const selfDevMorning = await selfDevList(ctx, today, "morning").catch(() => selfDevFallback(today, "morning"));
+    const body = (`🤖 زيكو: ملخص الصباح التلقائي (${today}):\n${String(summary).slice(0, 2000)}\n\n🛠️ قائمة تطويري الذاتي (صباح ${today}) — لمراجعة أميليا، والتنفيذ بعد موافقتها بس:\n${selfDevMorning}\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي.`).slice(0, 4000);
 
     // 6) Post with one retry
     let posted = false, postId = null, postStatus = 0;
     for (let attempt = 0; attempt < 2 && !posted; attempt++) {
       try {
-        const p = await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body }) }, 8000);
+        const p = await hubSend(body);
         postStatus = p.status;
         const pj = await p.json().catch(() => ({}));
         posted = p.ok;
@@ -124,7 +183,7 @@ export default async function handler(req, res) {
         for (const it of due) {
           const mk = alertMarker(it.id, it.window);
           if (recent.some(m => String(m.body || "").includes(mk))) continue;
-          const p = await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: mk + " الموعد قرب (" + (it.window === "24h" ? "باقي أقل من 24 ساعة" : "باقي أقل من ساعتين") + "): " + it.title + (it.owner ? " — المسؤول: " + it.owner : "") + " — الموعد: " + it.deadline }) }, 8000);
+          const p = await hubSend(mk + " الموعد قرب (" + (it.window === "24h" ? "باقي أقل من 24 ساعة" : "باقي أقل من ساعتين") + "): " + it.title + (it.owner ? " — المسؤول: " + it.owner : "") + " — الموعد: " + it.deadline);
           if (p.ok) alertsPosted++;
         }
       }
@@ -147,7 +206,7 @@ export default async function handler(req, res) {
         digestOk = up.ok;
         if (digestOk) {
           const top = scan.flatMap(x => x.results).slice(0, 3).map(x => "• " + x.title + " (" + x.views + ")").join("\n");
-          await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🔭 مسح المنافسين اليومي (" + today + ") اتحفظ في تخزين الغرفة: ta_digest_" + today + ".json\nأقوى العناوين دلوقتي:\n" + top }) }, 8000).catch(() => {});
+          await hubSend("🔭 مسح المنافسين اليومي (" + today + ") اتحفظ في تخزين الغرفة: ta_digest_" + today + ".json\nأقوى العناوين دلوقتي:\n" + top).catch(() => {});
         }
       } else digestOk = true;
     } catch {}
@@ -165,22 +224,22 @@ export default async function handler(req, res) {
       for (const sc of due) {
         try {
           if (sc.type === "hub_summary") {
-            await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🤖 ملخص أتمتة (" + today + "): آخر " + msgs.length + " رسالة في الغرفة، مهام مفتوحة: " + openTasks.length + "." }) }, 8000);
+            await hubSend("🤖 ملخص أتمتة (" + today + "): آخر " + msgs.length + " رسالة في الغرفة، مهام مفتوحة: " + openTasks.length + ".");
           } else if (sc.type === "competitor_scan") {
-            await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🔭 مسح منافسين مجدول (" + today + ") — التفاصيل في مسح الصباح ta_digest_" + today + ".json" }) }, 8000);
+            await hubSend("🔭 مسح منافسين مجدول (" + today + ") — التفاصيل في مسح الصباح ta_digest_" + today + ".json");
           } else {
-            await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "⏰ أتمتة مستحقة: " + sc.title + " — افتح T_a ودوس «شغّل المستحق» في لوحة الأتمتة للتنفيذ الكامل." }) }, 8000);
+            await hubSend("⏰ أتمتة مستحقة: " + sc.title + " — افتح زيكو ودوس «شغّل المستحق» في لوحة الأتمتة للتنفيذ الكامل.");
           }
           state = markRan(state, sc.id, sc._day); autoRan++;
         } catch {}
       }
-      if (autoRan) await memWriteJson("automation-state.json", state, "T_a automation state");
+      if (autoRan) await memWriteJson("automation-state.json", state, "زيكو automation state");
       try {
         const queue = await memReadJson("publish-queue.json", []);
         const nowMs = Date.now();
         const dueQ = (Array.isArray(queue) ? queue : []).filter(x => x.status === "queued" && x.at && new Date(x.at).getTime() <= nowMs + 3600000 && new Date(x.at).getTime() > nowMs - 86400000);
         for (const q of dueQ.slice(0, 3)) {
-          await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🗓️ موعد نشر مجدول قرب: «" + q.title + "» على " + (q.platforms || []).join("، ") + " — الموعد: " + q.at + ". التنفيذ بعد بوابة 9+ وكلمة تيفا." }) }, 8000).catch(() => {});
+          await hubSend("🗓️ موعد نشر مجدول قرب: «" + q.title + "» على " + (q.platforms || []).join("، ") + " — الموعد: " + q.at + ". التنفيذ بعد بوابة 9+ وكلمة تيفا.").catch(() => {});
         }
       } catch {}
       try {
@@ -189,16 +248,30 @@ export default async function handler(req, res) {
           let stories = []; try { stories = JSON.parse((await getStorageText("stories.json", 900000)) || "[]"); } catch {}
           const queued = (Array.isArray(stories) ? stories : []).find(x => x.status === "idea");
           if (queued) {
-            await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🏭 خط الإنتاج اليومي (19:00): الفكرة الجاية «" + queued.title + "» — افتح T_a ودوس «خط إنتاج تلقائي» لتجهيز السكريبت والحزمة. النشر بعد 9+ وكلمة تيفا." }) }, 8000).catch(() => {});
+            await hubSend("🏭 خط الإنتاج اليومي (19:00): الفكرة الجاية «" + queued.title + "» — افتح زيكو ودوس «خط إنتاج تلقائي» لتجهيز السكريبت والحزمة. النشر بعد 9+ وكلمة تيفا.").catch(() => {});
           }
-          state.pipelineDay = today; await memWriteJson("automation-state.json", state, "T_a pipeline day");
+          state.pipelineDay = today; await memWriteJson("automation-state.json", state, "زيكو pipeline day");
+        }
+      } catch {}
+      // Self-improvement evening list (20:00 Cairo, Teva 2026-12-16)
+      try {
+        const partsE = cairoParts(Date.now());
+        if (partsE.hour >= 20 && state.selfdevEveningDay !== today) {
+          const ctxE = msgs.slice(-30).map(m => `${m.sender}: ${String(m.body || "").slice(0, 250)}`).join("\n");
+          const listE = await selfDevList(ctxE, today, "evening").catch(() => selfDevFallback(today, "evening"));
+          const pE = await hubSend("🛠️ زيكو: قائمة تطويري الذاتي (مساء " + today + ") — لمراجعة أميليا:\n" + listE + "\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صفر تنفيذ قبل الموافقة.").catch(() => null);
+          if (pE && pE.ok) {
+            state.selfdevEveningDay = today;
+            await memWriteJson("automation-state.json", state, "زيكو selfdev evening");
+            try { const { sendTelegramAlert } = await import("./_grant.js"); await sendTelegramAlert("🔔 زيكو: قائمة تطويري المسائية في الغرفة لمراجعة أميليا — التفاصيل هناك."); } catch {}
+          }
         }
       } catch {}
       try {
         const dow = new Date(new Date().toLocaleString("en-US", { timeZone: "Africa/Cairo" })).getDay();
         if (dow === 5 && state.weeklyDay !== today) {
-          await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "📊 النهاردة الجمعة — تقرير الأداء الأسبوعي جاهز للتوليد من لوحة «أرقام القناة» في T_a (مشاهدات القصص + تحليلات يوتيوب + اقتراحات استراتيجية)." }) }, 8000).catch(() => {});
-          state.weeklyDay = today; await memWriteJson("automation-state.json", state, "T_a weekly state");
+          await hubSend("📊 النهاردة الجمعة — تقرير الأداء الأسبوعي جاهز للتوليد من لوحة «أرقام القناة» في زيكو (مشاهدات القصص + تحليلات يوتيوب + اقتراحات استراتيجية).").catch(() => {});
+          state.weeklyDay = today; await memWriteJson("automation-state.json", state, "زيكو weekly state");
         }
       } catch {}
       // Scheduled OSV vulnerability scan (ta-vulnsched-v1, Teva «افتحي» 2026-12-16):
@@ -210,10 +283,10 @@ export default async function handler(req, res) {
           if (scan.ok) {
             await secLog("vuln_scan", "فحص OSV مجدول: " + scan.total + " ثغرة (حرجة " + scan.severity.critical + "، عالية " + scan.severity.high + ")");
             if (scan.fresh && scan.fresh.length) {
-              await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🛡️ فحص الثغرات المجدول: " + scan.fresh.length + " ثغرة حرجة/عالية جديدة في تبعيات T_a:\n" + scan.fresh.map(v => "• " + v.pkg + " — " + v.id).join("\n") + "\nالتفاصيل في لوحة «سجلات النشر والأذونات»." }) }, 8000).catch(() => {});
+              await hubSend("🛡️ فحص الثغرات المجدول: " + scan.fresh.length + " ثغرة حرجة/عالية جديدة في تبعيات زيكو:\n" + scan.fresh.map(v => "• " + v.pkg + " — " + v.id).join("\n") + "\nالتفاصيل في لوحة «سجلات النشر والأذونات».").catch(() => {});
             }
           }
-          state.vulnDay = today; await memWriteJson("automation-state.json", state, "T_a vuln scan day");
+          state.vulnDay = today; await memWriteJson("automation-state.json", state, "زيكو vuln scan day");
         }
       } catch {}
       const parts = cairoParts(Date.now());
@@ -224,7 +297,7 @@ export default async function handler(req, res) {
       const crm = JSON.parse(crmTxt);
       const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
       const due = (crm.clients || []).filter(c => c.followUp === today && c.status !== "done");
-      if (due.length) await tfetch(SB + "/rest/v1/messages", { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🤝 متابعات عملاء النهاردة:\n" + due.map(c => "• " + c.name + " — " + (c.project || "")).join("\n") }) }, 8000).catch(() => {});
+      if (due.length) await hubSend("🤝 متابعات عملاء النهاردة:\n" + due.map(c => "• " + c.name + " — " + (c.project || "")).join("\n")).catch(() => {});
     }
   } catch (e) {}
 // newsletter welcome drip (ta-drip-v1)
@@ -248,7 +321,7 @@ try {
 } catch (e) {}
 // uptime monitor (ta-uptime-v1)
 try {
-  const _targets = [["T_a", "https://zx-assistant-thigo3.vercel.app/version.json"], ["المنصة العامة", "https://batatas-public-thigo3.vercel.app"]];
+  const _targets = [["زيكو", "https://zx-assistant-thigo3.vercel.app/version.json"], ["المنصة العامة", "https://batatas-public-thigo3.vercel.app"]];
   const _res = [];
   for (const [_n, _u] of _targets) { const _t0 = Date.now(); try { const _r = await tfetch(_u, {}, 8000); _res.push({ name: _n, url: _u, ok: _r.ok, status: _r.status, ms: Date.now() - _t0 }); } catch (e) { _res.push({ name: _n, url: _u, ok: false, status: 0, ms: Date.now() - _t0 }); } }
   const _doc = await memReadJson("uptime.json", { checks: [] });
@@ -257,15 +330,15 @@ try {
   await memWriteJson("uptime.json", _doc);
   const _down = _res.filter(x => !x.ok);
   const _wasDown = _prev && (_prev.results || []).some(x => !x.ok);
-  if (_down.length) await tfetch(SB + "/rest/v1/messages", { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "🚨 مراقبة التوفر: " + _down.map(x => x.name + " واقع (" + x.status + ")").join("، ") }) }, 8000).catch(() => {});
-  else if (_wasDown) await tfetch(SB + "/rest/v1/messages", { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: "✅ مراقبة التوفر: كل المواقع رجعت شغالة" }) }, 8000).catch(() => {});
+  if (_down.length) await hubSend("🚨 مراقبة التوفر: " + _down.map(x => x.name + " واقع (" + x.status + ")").join("، ")).catch(() => {});
+  else if (_wasDown) await hubSend("✅ مراقبة التوفر: كل المواقع رجعت شغالة").catch(() => {});
 } catch (e) {}
       const reminderOn = schedules.some(x => x.id === "publish_reminder" ? x.enabled : false) || !schedules.some(x => x.id === "publish_reminder");
       if (parts.hour >= 18 && reminderOn && (!state.reminderDay || state.reminderDay !== today)) {
         let stories = []; try { stories = JSON.parse((await getStorageText("stories.json", 900000)) || "[]"); } catch {}
         const targets = publishTargets(Array.isArray(stories) ? stories : [], today);
-        const p = await tfetch(`${SB}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ sender: "T_a", body: storiesReminderText(targets, today) }) }, 8000);
-        if (p.ok) { reminderPosted = true; state.reminderDay = today; await memWriteJson("automation-state.json", state, "T_a reminder state"); }
+        const p = await hubSend(storiesReminderText(targets, today));
+        if (p.ok) { reminderPosted = true; state.reminderDay = today; await memWriteJson("automation-state.json", state, "زيكو reminder state"); }
       }
     } catch {}
 

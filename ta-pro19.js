@@ -1,4 +1,4 @@
-// ta-grant-v1 — T_a publish studio (Teva grant 2026-12-15 23:22–23:23 Cairo)
+// ta-grant-v1 — زيكو publish studio (Teva grant 2026-12-15 23:22–23:23 Cairo)
 // Prompt-pack editor (versioned saves), pre-publish checker (LUFS BS.1770),
 // video prep (ffmpeg.wasm 1080x1920 + loudnorm), chunked upload, publish
 // pipeline (9+ gate + owner «نشر مؤكد»), readiness dashboard, caption-pack
@@ -117,7 +117,7 @@
   var panel = document.createElement('div');
   panel.id = 'taStudio';
   panel.innerHTML = '<div class="card">'
-    + '<h3>🎬 استوديو النشر — T_a</h3>'
+    + '<h3>🎬 استوديو النشر — زيكو</h3>'
     + '<div class="taSMut">صلاحيات موسعة بأمر تيفا: تحرير حزم، فحص قبل النشر، تجهيز فيديو، ونشر ببوابة 9+ وكلمة «نشر مؤكد». صفر صرف، صفر مفاتيح في الشات.</div>'
     + '<div class="taSTabs" id="taSTabs"></div>'
     + '<div id="taSBody"></div>'

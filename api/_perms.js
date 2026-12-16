@@ -1,5 +1,5 @@
 // ta-cicd-v1 + ta-slack-v1 + ta-pipewrite-v1 + ta-vulnsched-v1
-// (Teva 2026-12-16 00:14 Cairo: «افتحي» — open the T_a-requested permissions.)
+// (Teva 2026-12-16 00:14 Cairo: «افتحي» — open the زيكو-requested permissions.)
 // Underscore file: no extra Vercel function.
 // Scope: read-only CI/CD logs, Slack webhook notifications (URL pasted by Teva
 // in settings, stored AES-GCM encrypted server-side), scoped pipeline writes
@@ -117,7 +117,7 @@ export async function secLog(kind, detail) {
     const ev = await memReadJson("security_events.json", []);
     const arr = Array.isArray(ev) ? ev : [];
     arr.unshift({ at: new Date().toISOString(), kind: String(kind).slice(0, 40), detail: String(detail || "").slice(0, 300) });
-    await memWriteJson("security_events.json", arr.slice(0, 200), "T_a security event");
+    await memWriteJson("security_events.json", arr.slice(0, 200), "زيكو security event");
     return true;
   } catch { return false; }
 }
@@ -205,7 +205,7 @@ export async function osvScanAndStore(fetchFn) {
   const scan = await runOsvScan(fetchFn);
   if (!scan.ok) return { ...scan, fresh: [] };
   const fresh = newSevere(prev.ids || [], scan.vulns);
-  await memWriteJson(VULN_STATE_FILE, { at: new Date().toISOString(), total: scan.total, severity: scan.severity, ids: scan.ids, vulns: scan.vulns }, "T_a OSV scan state");
+  await memWriteJson(VULN_STATE_FILE, { at: new Date().toISOString(), total: scan.total, severity: scan.severity, ids: scan.ids, vulns: scan.vulns }, "زيكو OSV scan state");
   return { ...scan, fresh, prevAt: prev.at || null };
 }
 
@@ -275,7 +275,7 @@ export function googleTokenDocDecode(doc) {
 }
 export async function googleTokenStore(token, scopes) {
   const at = new Date().toISOString();
-  return memWriteJson(GOOGLE_TOKEN_FILE, googleTokenDocEncode(token, scopes, at), "T_a google link token (encrypted)");
+  return memWriteJson(GOOGLE_TOKEN_FILE, googleTokenDocEncode(token, scopes, at), "زيكو google link token (encrypted)");
 }
 export async function googleTokenRead() {
   const doc = googleTokenDocDecode(await memReadJson(GOOGLE_TOKEN_FILE, {}));

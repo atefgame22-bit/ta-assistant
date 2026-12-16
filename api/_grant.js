@@ -1,4 +1,4 @@
-// ta-grant-v1 — shared helpers for T_a's expanded grant (Teva, 2026-12-15 23:22–23:23 Cairo).
+// ta-grant-v1 — shared helpers for زيكو's expanded grant (Teva, 2026-12-15 23:22–23:23 Cairo).
 // Pure helpers (unit-tested) + room-storage helpers. Underscore file: no extra Vercel function.
 import crypto from "crypto";
 
@@ -48,7 +48,7 @@ export function ratingRecordName(video) {
   return "rating_" + sanitizeName(String(video || "").replace(/\.mp4$/i, "")) + ".json";
 }
 export function parseHubRating(messages, video) {
-  // Amelia (sender Muse) posts: RATING9+ <filename>  — T_a code never posts as Muse.
+  // Amelia (sender Muse) posts: RATING9+ <filename>  — زيكو code never posts as Muse.
   const base = sanitizeName(video);
   for (const m of messages || []) {
     if (m.sender !== "Muse") continue;
@@ -141,14 +141,101 @@ export async function getStorageText(name, cap = 600000) {
   if (!r.ok) return null;
   return (await r.text()).slice(0, cap);
 }
+// Hub sender: «Ziko» first (Teva rename 2026-12-16); if the DB sender constraint
+// rejects it (SQL not run yet), fall back to the legacy sender for that post only.
+export const isOwnSender = s => s === "Ziko" || s === "T_a";
+export async function hubPostSmart(url, headers, body, opts = {}) {
+  const h = { ...(headers || {}) };
+  if (opts.prefer) h.Prefer = opts.prefer;
+  const mk = s => JSON.stringify({ sender: s, body: String(body).slice(0, opts.max || 4000) });
+  let r = null, firstErr = null;
+  try { r = await fetch(url, { method: "POST", headers: h, body: mk("Ziko"), signal: AbortSignal.timeout(12000) }); }
+  catch (e) { firstErr = e; }
+  if (!r || !r.ok) {
+    r = await fetch(url, { method: "POST", headers: h, body: mk("T_a"), signal: AbortSignal.timeout(12000) });
+  }
+  return r;
+}
 export async function hubPost(body) {
   const { url, key } = sb();
-  const r = await fetch(url + "/rest/v1/messages", {
-    method: "POST", headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json", Prefer: "return=representation" },
-    body: JSON.stringify({ sender: "T_a", body: String(body).slice(0, 4000) }), signal: AbortSignal.timeout(12000)
-  });
+  const r = await hubPostSmart(url + "/rest/v1/messages",
+    { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json" },
+    body, { prefer: "return=representation" });
   const j = await r.json().catch(() => ({}));
-  return { ok: r.ok, id: Array.isArray(j) ? j[0]?.id : null };
+  return { ok: r.ok, id: Array.isArray(j) ? j[0]?.id : null, sender: Array.isArray(j) ? (j[0]?.sender || null) : null };
+}
+// --- Hub alerts to Teva (Teva 2026-12-16): ONE short Telegram line for
+// important Hub events only; details stay in the Hub and the 08:00 summary.
+export function classifyHubAlert(m) {
+  const body = String(m?.body || "");
+  const sender = String(m?.sender || "");
+  if (!body || isOwnSender(sender)) return null;
+  const firstLine = body.split("\n").map(x => x.trim()).filter(Boolean)[0] || "";
+  const essence = firstLine.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 90);
+  const platLink = (body.match(/https?:\/\/(?:www\.)?(?:youtube\.com\/shorts|youtu\.be|facebook\.com\/reel|tiktok\.com)\S*/i) || [])[0] || "";
+  const videoFile = /room-files\/chat\/[^\s)]+\.mp4|storage\/v1\/object\/public\/[^\s)]+\.mp4/i.test(body);
+  if (platLink || /اتنشر|تم النشر|نُشر على|رابط النشر/.test(body)) {
+    return { kind: "publish", line: "🔔 نشر: " + sender + " — " + (essence || "رابط نشر جديد") + (platLink ? " " + platLink : "") };
+  }
+  if (videoFile || /جاهز للقياس|الملف النهائي|نسخة نهائية/.test(body)) {
+    return { kind: "finished", line: "🔔 فيديو جاهز: " + sender + " — " + (essence || "ملف فيديو وصل الغرفة") };
+  }
+  if (/قرار تيفا|كلمة تيفا|موافقة تيفا|محتاج[^\n]{0,20}تيفا|قرارك يا تيفا|بوابة/.test(body) || (sender === "Muse" && /تيفا/.test(body) && /[؟?]/.test(body))) {
+    return { kind: "decision", line: "🔔 قرار مطلوب: " + sender + " — " + (essence || "محتاج كلمة تيفا") };
+  }
+  if (/واقف|محجوب|عطل|فشل|اترفض|مشكلة|blocked|rejected/i.test(body)) {
+    return { kind: "blocker", line: "🔔 عائق: " + sender + " — " + (essence || "في عائق محتاج متابعة") };
+  }
+  return null;
+}
+export async function sendTelegramAlert(text) {
+  const token = process.env.TELEGRAM_BOT_TOKEN, chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) return { ok: false, skipped: "telegram-not-configured" };
+  try {
+    const r = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text: String(text).slice(0, 300) }),
+      signal: AbortSignal.timeout(10000)
+    });
+    return { ok: r.ok, status: r.status };
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+}
+// Dedupe by message id in room storage; max 3 alerts per run.
+export async function hubAlerts(msgs) {
+  const out = { sent: 0, kinds: [], skipped: 0 };
+  let sentIds = [];
+  try { const t = await getStorageText("ta_alert_sent.json", 50000); const j = JSON.parse(t || "{}"); sentIds = Array.isArray(j.ids) ? j.ids : []; } catch {}
+  const seen = new Set(sentIds);
+  let changed = false;
+  for (const m of (msgs || [])) {
+    if (out.sent >= 3) break;
+    if (!m || seen.has(m.id)) continue;
+    const a = classifyHubAlert(m);
+    if (!a) continue;
+    const r = await sendTelegramAlert(a.line);
+    seen.add(m.id); changed = true;
+    if (r.ok) { out.sent++; out.kinds.push(a.kind); } else out.skipped++;
+  }
+  if (changed) { try { await putStorage("ta_alert_sent.json", JSON.stringify({ ids: [...seen].slice(-200) }), "application/json"); } catch {} }
+  return out;
+}
+// Amelia approval of self-improvement items: «اعتمد 1،3،5» style.
+export function parseApproval(body) {
+  const b = String(body || "");
+  if (!/اعتمد|معتمد|وافقت|موافقة/.test(b)) return null;
+  const nums = [...b.matchAll(/(?:^|[^0-9٠-٩])([0-9٠-٩]{1,2})(?![0-9٠-٩])/g)]
+    .map(x => parseInt(x[1].replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)), 10))
+    .filter(n => n >= 1 && n <= 20);
+  const uniq = [...new Set(nums)];
+  return uniq.length ? uniq : null;
+}
+export function extractListItems(body) {
+  const items = {};
+  for (const line of String(body || "").split("\n")) {
+    const m = line.trim().match(/^([0-9٠-٩]{1,2})\s*[.)\-]\s*(.+)$/);
+    if (m) items[parseInt(m[1].replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)), 10)] = m[2].trim().slice(0, 300);
+  }
+  return items;
 }
 export async function hubRecent(limit = 200) {
   const { url, key } = sb();

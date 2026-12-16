@@ -1,4 +1,4 @@
-// T_a hourly 19:26 additions (130-136), loaded after ta-pro11.js
+// زيكو hourly 19:26 additions (130-136), loaded after ta-pro11.js
 // Quality + production + mobile hour. Marker: ta-pro12-v1
 (function(){
   function $(id){return document.getElementById(id)}

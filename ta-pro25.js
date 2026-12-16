@@ -210,7 +210,7 @@
         go.style.display = 'none'; gm.style.display = 'none';
       }
       else if (r && r.ok && !r.clientReady) st.textContent = 'الربط محتاج خطوة إعداد لمرة واحدة: YT_CLIENT_ID وYT_CLIENT_SECRET في متغيرات Vercel.';
-      else st.textContent = 'لسه مش مربوط — دوس الزرار ووافق على صفحة جوجل نفسها (T_a ما بيشوفش كلمة سرك).';
+      else st.textContent = 'لسه مش مربوط — دوس الزرار ووافق على صفحة جوجل نفسها (زيكو ما بيشوفش كلمة سرك).';
     }).catch(function () { st.textContent = 'فحص الربط فشل — جرّب الزرار على طول.'; });
   }
   function init() { addButtons(); addSettingsGoogle(); setTimeout(function () { addButtons(); addSettingsGoogle(); }, 1500); }

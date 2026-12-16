@@ -1,5 +1,5 @@
 // ta-translate-fallback-v1 + ta-content-mgr-v1 + ta-automation-v1 + ta-scripts-v1
-// (Teva 2026-12-15 23:46 Cairo — worthwhile free parts of T_a's proposal list).
+// (Teva 2026-12-15 23:46 Cairo — worthwhile free parts of زيكو's proposal list).
 // Underscore file: no extra Vercel function. No paid APIs, no keys: Gemini/Groq
 // already cover LLM work; LibreTranslate public endpoints are the free fallback.
 // Survey boundary unchanged: nothing here solves tests or auto-submits anything.
@@ -59,7 +59,7 @@ export async function translateWithFallback(text, from, to, deps) {
 }
 
 // ---------- pure: content manager ----------
-const FOLDER_LABELS = { ta: "ملفات T_a", ranking: "الترتيب", shortb: "Short B", shorta: "Short A", story: "قصص", chat: "الغرفة", hub: "الغرفة", batatas: "بطاطس", horror: "رعب", voice: "أصوات", img: "صور", image: "صور" };
+const FOLDER_LABELS = { ta: "ملفات زيكو", ranking: "الترتيب", shortb: "Short B", shorta: "Short A", story: "قصص", chat: "الغرفة", hub: "الغرفة", batatas: "بطاطس", horror: "رعب", voice: "أصوات", img: "صور", image: "صور" };
 export function folderOf(name) {
   const n = String(name || "");
   if (n.includes("/")) return n.split("/")[0] || "عام";
@@ -74,7 +74,7 @@ export function fileKind(name) {
   if (/\.(md|txt|json|csv|srt|js|py|html)$/.test(n)) return "text";
   return "file";
 }
-// Only T_a's own outputs may be deleted/renamed away; everything else is read-only here.
+// Only زيكو's own outputs may be deleted/renamed away; everything else is read-only here.
 export function isOwnTaFile(name) { return /^ta[_-]/.test(String(name || "")); }
 export function searchFiles(files, q) {
   const s = String(q || "").trim().toLowerCase();

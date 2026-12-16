@@ -104,7 +104,7 @@ export function planSteps(structure, task) {
       kind: "form", formIndex: i, auto: false,
       text: "فورم " + (i + 1) + " (" + f.method.toUpperCase() + " → " + f.action + ") — الحقول: " +
         f.fields.map(x => x.name + (x.credential ? " 🔒" : "")).join("، ") +
-        (creds.length ? " — فيها حقول حساسة: T_a ما يدخّلهاش أبدًا، دي خطوتك إنت في متصفحك" : " — الإرسال بعد تأكيدك «نفّذ» بس"),
+        (creds.length ? " — فيها حقول حساسة: زيكو ما يدخّلهاش أبدًا، دي خطوتك إنت في متصفحك" : " — الإرسال بعد تأكيدك «نفّذ» بس"),
     });
   });
   return steps;
@@ -143,7 +143,7 @@ export function makeRecipe(input) {
 async function gh(path, method, body) {
   const res = await fetch("https://api.github.com" + path, {
     method: method || "GET",
-    headers: { Authorization: "Bearer " + process.env.GITHUB_TOKEN, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "T_a" },
+    headers: { Authorization: "Bearer " + process.env.GITHUB_TOKEN, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "Ziko" },
     body: body ? JSON.stringify(body) : undefined,
   });
   const d = await res.json().catch(() => ({}));
@@ -166,9 +166,9 @@ export async function memReadJson(name, fallback) {
 export async function memWriteJson(name, obj, message) {
   const owner = await ghOwner();
   if (!owner) return false;
-  await gh("/user/repos", "POST", { name: "ta-memory", private: true, description: "T_a persistent memory", auto_init: true });
+  await gh("/user/repos", "POST", { name: "ta-memory", private: true, description: "زيكو persistent memory", auto_init: true });
   const cur = await gh(`/repos/${owner}/ta-memory/contents/${name}`);
-  const body = { message: message || "T_a update", content: Buffer.from(JSON.stringify(obj, null, 2), "utf8").toString("base64") };
+  const body = { message: message || "زيكو update", content: Buffer.from(JSON.stringify(obj, null, 2), "utf8").toString("base64") };
   if (cur.ok && cur.d.sha) body.sha = cur.d.sha;
   const r = await gh(`/repos/${owner}/ta-memory/contents/${name}`, "PUT", body);
   return r.ok;
