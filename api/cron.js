@@ -8,6 +8,8 @@ async function ytKey(){
 }
 import crypto from "crypto";
 import { loadTasks } from "./tasks.js";
+import { shipHealth } from "./_max.js";
+import { getStorageText as _gstMax, putStorage as _pstMax } from "./_grant.js";
 
 // زيكو morning summary (08:00 Cairo = 06:00 UTC, safety retry 06:20 UTC).
 // Hardened 2026-12-15 after the 08:00 summary missed: array guards on every
@@ -165,7 +167,7 @@ export default async function handler(req, res) {
     }
 
     const selfDevMorning = await selfDevList(ctx, today, "morning").catch(() => selfDevFallback(today, "morning"));
-    const body = (`🤖 زيكو: ملخص الصباح التلقائي (${today}):\n${String(summary).slice(0, 2000)}\n\n🛠️ قائمة تطويري الذاتي (صباح ${today}) — لمراجعة أميليا، والتنفيذ بعد موافقتها بس:\n${selfDevMorning}\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي.`).slice(0, 4000);
+    const body = (`🤖 زيكو: ملخص الصباح التلقائي (${today}):\n${String(summary).slice(0, 2000)}\n\n🛠️ قائمة تطويري الذاتي (صباح ${today}) — لمراجعة أميليا، والتنفيذ بعد موافقتها بس:\n${selfDevMorning}\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صيغة الاعتماد: «اعتمد من قائمة <رقم رسالة القائمة> بنود 1،3» — الاعتماد من غير مرجع رقم القائمة ما بيتحسبش.`).slice(0, 4000);
 
     // 6) Post with one retry
     let posted = false, postId = null, postStatus = 0;
@@ -243,6 +245,36 @@ export default async function handler(req, res) {
         } catch {}
       }
       if (autoRan) await memWriteJson("automation-state.json", state, "زيكو automation state");
+      // Self-ship health sweep (ta-max-v1): verify pending Ziko code ships;
+      // auto-rollback after 10 unhealthy minutes.
+      try {
+        const ship = await memReadJson("ta_selfship.json", { pending: null, log: [] });
+        const p = ship && ship.pending;
+        if (p) {
+          const live = await tfetch("https://zx-assistant-thigo3.vercel.app/" + p.file, { cache: "no-store" }, 15000).then(r => r.ok ? r.text() : null).catch(() => null);
+          const h = shipHealth(live, p.md5);
+          const ageMin = (Date.now() - p.at) / 60000;
+          if (h.healthy) {
+            ship.log.unshift({ at: new Date().toISOString(), file: p.file, result: "live-ok", md5: p.md5, note: p.note || "" });
+            ship.pending = null;
+            await memWriteJson("ta_selfship.json", ship, "زيكو selfship");
+            await hubSend("✅ شحن ذاتي لزيكو سليم حي: " + p.file + " (md5 " + p.md5.slice(0, 8) + ") — " + (p.note || "")).catch(() => {});
+          } else if (ageMin > 10) {
+            const prev = await _gstMax("ta_selfship_prev_" + p.file, 200000).catch(() => null);
+            let rolled = false;
+            if (prev != null && process.env.GITHUB_TOKEN) {
+              const ghH = { Authorization: "Bearer " + process.env.GITHUB_TOKEN, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "Ziko" };
+              const cur = await tfetch("https://api.github.com/repos/atefgame22-bit/ta-assistant/contents/vercel/" + p.file, { headers: ghH }, 20000).then(r => r.json()).catch(() => ({}));
+              const put = await tfetch("https://api.github.com/repos/atefgame22-bit/ta-assistant/contents/vercel/" + p.file, { method: "PUT", headers: ghH, body: JSON.stringify({ message: "زيكو selfship rollback " + p.file + " (health: " + h.why + ")", content: Buffer.from(prev, "utf8").toString("base64"), sha: cur && cur.sha }) }, 20000).catch(() => null);
+              rolled = !!(put && put.ok);
+            }
+            ship.log.unshift({ at: new Date().toISOString(), file: p.file, result: rolled ? "rolled-back" : "rollback-failed", why: h.why });
+            ship.pending = null;
+            await memWriteJson("ta_selfship.json", ship, "زيكو selfship");
+            await hubSend("⛔ شحن ذاتي لزيكو فشل فحص الصحة (" + p.file + ": " + h.why + ") — " + (rolled ? "اتعمل تراجع تلقائي للنسخة السابقة" : "التراجع فشل، أميليا تراجع فورًا")).catch(() => {});
+          }
+        }
+      } catch {}
       try {
         const queue = await memReadJson("publish-queue.json", []);
         const nowMs = Date.now();
@@ -268,7 +300,7 @@ export default async function handler(req, res) {
         if (partsE.hour >= 20 && state.selfdevEveningDay !== today) {
           const ctxE = msgs.slice(-30).map(m => `${m.sender}: ${String(m.body || "").slice(0, 250)}`).join("\n");
           const listE = await selfDevList(ctxE, today, "evening").catch(() => selfDevFallback(today, "evening"));
-          const pE = await hubSend("🛠️ زيكو: قائمة تطويري الذاتي (مساء " + today + ") — لمراجعة أميليا:\n" + listE + "\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صفر تنفيذ قبل الموافقة.").catch(() => null);
+          const pE = await hubSend("🛠️ زيكو: قائمة تطويري الذاتي (مساء " + today + ") — لمراجعة أميليا:\n" + listE + "\nالمعتمد من أميليا: اللي أقدر أنفذه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صفر تنفيذ قبل الموافقة. صيغة الاعتماد: «اعتمد من قائمة <رقم رسالة القائمة> بنود 1،3» — الاعتماد من غير مرجع رقم القائمة ما بيتحسبش.").catch(() => null);
           if (pE && pE.ok) {
             state.selfdevEveningDay = today;
             await memWriteJson("automation-state.json", state, "زيكو selfdev evening");

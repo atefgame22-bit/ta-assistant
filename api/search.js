@@ -1,6 +1,7 @@
 import t from "crypto";
 import { geminiGenerate as _gem } from "./_gemini.js";
-import { GRANT_MARK, sanitizeName, nextVersionName, probeMp4, listStorage, putStorage, getStorageText, hubPost, pubUrl } from "./_grant.js";
+import { GRANT_MARK, sanitizeName, nextVersionName, probeMp4, listStorage, putStorage, getStorageText, hubPost, pubUrl, readRating, hubRecent } from "./_grant.js";
+import { MAX_MARK, normalizeSlot, slotGate, parseTevaWord, moveSlot, slotPackageText, normalizeMetaTest, parseSwapApproval, swapTransition, metaSwapOrder, PARITY, paritySummary, parityText, reviewLines, lineReviewText, packagingVariants, competitorDigest, competitorDigestText, validateShip, shipHealth, bundleManifest, parseBundleApproval, validateBundle, bundleText, md5hex, GAMES, normalizeScore, leaderboard, mergeProgress, zombieWave, shooterLevel, appGenPrompt, parseAppFiles, appPreviewHtml, SEED_APPS, passwordStrength, phishingRisk, headersAudit, HARDENING_CHECKLIST } from "./_max.js";
 import { VAULT_MARK, WEBTASK_MARK, SKILLS_MARK, VAULT_FILE, validateVaultDoc, parsePageStructure, planSteps, isCredentialField, matchRecipes, makeRecipe, memReadJson, memWriteJson } from "./_vault.js";
 import { WORK_MARK, TRANSLATE_MARK, SURVEY_MARK, translatePrompt, splitBatch, mergeGlossary, planPrompt, parsePlan, stepPrompt, workReportMd, surveyPrompt, SURVEY_BOUNDARY } from "./_work.js";
 import { TRANSLATE_FALLBACK_MARK, CONTENT_MGR_MARK, AUTOMATION_MARK, SCRIPTS_MARK, translateWithFallback, searchFiles, isOwnTaFile, sanitizeContentName, copyStorage, deleteStorage, normalizeSchedule, dueSchedules, markRan, cairoParts, normalizeScript, scriptLogEntry } from "./_extras.js";
@@ -807,6 +808,225 @@ if ("notifications" === o) {
       const okW = await memWriteJson("publish-queue.json", queue.slice(0, 50), "زيكو publish queue");
       return s.json({ ok: okW, mark: "ta-pubqueue-v1", queue, note: "التنفيذ بيعدي على بوابات النشر الحالية (9+ وكلمة تيفا) — الجدولة تجهيز وتذكير بس" });
     } catch (e) { return s.status(502).json({ error: "حفظ الجدولة فشل" }); }
+  }
+
+  // ---------- ta-max-v1: Ziko maximum capability (Teva 2026-12-16 02:21) ----------
+  if ("slot_get" === o || "slot_put" === o || "slot_package" === o) {
+    try {
+      let slots = await memReadJson("publish-slots.json", []);
+      if ("slot_put" === o) {
+        if (_b.deleteId) slots = slots.filter(x => x.id !== _b.deleteId);
+        else if (_b.moveId) slots = moveSlot(slots, _b.moveId, _b.at);
+        else if (_b.holdId) slots = slots.map(x => x.id === _b.holdId ? { ...x, status: "hold" } : x);
+        else if (_b.releaseId) { if (!String(_b.releasedBy || "").trim()) return s.status(400).json({ error: "الإفراج محتاج اسم المفرج (أميليا/تيفا)" }); slots = slots.map(x => x.id === _b.releaseId ? { ...x, status: "queued", releasedBy: String(_b.releasedBy).slice(0, 40) } : x); }
+        else if (_b.doneId) slots = slots.map(x => x.id === _b.doneId ? { ...x, status: "done" } : x);
+        else { const it = normalizeSlot(_b.item || {}); if (!it.title || !it.at) return s.status(400).json({ error: "العنوان والموعد مطلوبين" }); const i = slots.findIndex(x => x.id === it.id); if (i >= 0) slots[i] = it; else slots.unshift(it); slots = moveSlot(slots, it.id, it.at); }
+        await memWriteJson("publish-slots.json", slots.slice(0, 60), "زيكو publish slots");
+      }
+      const recent = await hubRecent(200).catch(() => []);
+      const enriched = [];
+      for (const sl of slots) {
+        const rating = sl.videoName ? await readRating(sl.videoName).catch(() => ({ rated: false })) : { rated: false };
+        enriched.push({ ...sl, gate: slotGate(sl, rating, parseTevaWord(recent, sl)) });
+      }
+      if ("slot_package" === o) {
+        const sl = enriched.find(x => x.id === _b.id) || enriched[0];
+        if (!sl) return s.status(404).json({ error: "مفيش خانة نشر" });
+        const text = slotPackageText(sl, sl.gate);
+        let hubId = null;
+        if (_b.toHub) { const hp = await hubPost(text).catch(() => null); hubId = hp && hp.id; }
+        return s.json({ ok: true, mark: MAX_MARK, slot: sl, text, hubId });
+      }
+      return s.json({ ok: true, mark: MAX_MARK, slots: enriched, note: "الجدولة تجهيز كامل — النشر الفعلي بعد تقييم أميليا 9+ على الملف في الغرفة وكلمة تيفا «نشر مؤكد»" });
+    } catch (e) { return s.status(502).json({ error: "خانات النشر فشلت: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("meta_ab_get" === o || "meta_ab_put" === o || "meta_ab_order" === o) {
+    try {
+      let tests = await memReadJson("meta-abtests.json", []);
+      if ("meta_ab_put" === o) {
+        if (_b.deleteId) tests = tests.filter(x => x.id !== _b.deleteId);
+        else if (_b.swapId) {
+          const t = tests.find(x => x.id === _b.swapId);
+          if (!t) return s.status(404).json({ error: "الاختبار مش موجود" });
+          const recent = await hubRecent(200).catch(() => []);
+          const tr = swapTransition(t, String(_b.nextStatus || ""), _b.proof, parseSwapApproval(recent, t));
+          if (!tr.ok) return s.status(400).json({ error: tr.error });
+          tests = tests.map(x => x.id === t.id ? { ...x, swap: tr.swap, updatedAt: new Date().toISOString() } : x);
+        } else { const nt = normalizeMetaTest(_b.test || {}); if (!nt.video) return s.status(400).json({ error: "اسم/رابط الفيديو مطلوب" }); const i = tests.findIndex(x => x.id === nt.id); if (i >= 0) tests[i] = { ...nt, swap: tests[i].swap }; else tests.unshift(nt); }
+        await memWriteJson("meta-abtests.json", tests.slice(0, 100), "زيكو meta A/B");
+      }
+      if ("meta_ab_order" === o) {
+        const t = tests.find(x => x.id === _b.id);
+        if (!t) return s.status(404).json({ error: "الاختبار مش موجود" });
+        if (t.swap.status === "draft") return s.status(400).json({ error: "أمر التبديل بيطلع بعد اعتماد أميليا في الغرفة («اعتماد A/B» + اسم الفيديو)" });
+        if (!t.winner) return s.status(400).json({ error: "مفيش نسخة فايزة لسه — " + t.winnerNote });
+        const text = metaSwapOrder(t);
+        let hubId = null;
+        if (_b.toHub) { const hp = await hubPost(text).catch(() => null); hubId = hp && hp.id; }
+        return s.json({ ok: true, mark: MAX_MARK, text, hubId });
+      }
+      return s.json({ ok: true, mark: MAX_MARK, tests, note: "تعديل بيانات وصفية على المنشور الحي فقط — صفر حذف وإعادة نشر؛ التبديل باعتماد أميليا وتنفيذ تياغو اليدوي" });
+    } catch (e) { return s.status(502).json({ error: "اختبارات A/B فشلت: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("parity_get" === o) return s.json({ ok: true, mark: MAX_MARK, parity: PARITY, summary: paritySummary(), text: parityText() });
+  if ("line_review" === o) {
+    const rev = reviewLines(_b.lines || "");
+    const text = lineReviewText(rev, _b.name);
+    let hubId = null;
+    if (_b.toHub) { const hp = await hubPost(text).catch(() => null); hubId = hp && hp.id; }
+    return s.json({ ok: true, mark: MAX_MARK, review: rev, text, hubId });
+  }
+  if ("packaging_variants" === o) {
+    const v = packagingVariants({ hero: _b.hero, incident: _b.incident, twist: _b.twist });
+    return s.json({ ok: true, mark: MAX_MARK, variants: v, note: "نسخ تغليف لمراجعة أميليا — العنوان الأعلى درجة هو المقترح الأول" });
+  }
+  if ("competitor_digest" === o) {
+    let scan = Array.isArray(_b.scan) ? _b.scan : null;
+    if (!scan) {
+      const day = new Date().toISOString().slice(0, 10);
+      const t = await getStorageText("ta_digest_" + day + ".json", 300000).catch(() => null);
+      try { scan = t ? (JSON.parse(t).scan || []) : []; } catch { scan = []; }
+    }
+    const d = competitorDigest(scan);
+    const text = competitorDigestText(d);
+    let hubId = null;
+    if (_b.toHub) { const hp = await hubPost(text).catch(() => null); hubId = hp && hp.id; }
+    return s.json({ ok: true, mark: MAX_MARK, digest: d, text, hubId });
+  }
+  if ("selfship" === o || "selfship_health" === o || "selfship_status" === o) {
+    try {
+      const GH = process.env.GITHUB_TOKEN;
+      const gh = async (method, path, body) => {
+        const r = await fetch("https://api.github.com" + path, { method, headers: { Authorization: "Bearer " + GH, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "Ziko" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) });
+        const j = await r.json().catch(() => ({}));
+        return { ok: r.ok, status: r.status, j };
+      };
+      let rec = await memReadJson("ta_selfship.json", { pending: null, log: [] });
+      if ("selfship_status" === o) return s.json({ ok: true, mark: MAX_MARK, pending: rec.pending, log: (rec.log || []).slice(0, 20) });
+      if ("selfship_health" === o) {
+        const p = rec.pending;
+        if (!p) return s.json({ ok: true, mark: MAX_MARK, status: "no-pending" });
+        const live = await fetch("https://zx-assistant-thigo3.vercel.app/" + p.file, { cache: "no-store", signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.text() : null).catch(() => null);
+        const h = shipHealth(live, p.md5);
+        const ageMin = (Date.now() - p.at) / 60000;
+        if (h.healthy) {
+          rec.log.unshift({ at: new Date().toISOString(), file: p.file, result: "live-ok", md5: p.md5, note: p.note || "" });
+          rec.pending = null;
+          await memWriteJson("ta_selfship.json", rec, "زيكو selfship");
+          await hubPost("✅ شحن ذاتي لزيكو سليم حي: " + p.file + " (md5 " + p.md5.slice(0, 8) + ") — " + (p.note || "")).catch(() => {});
+          return s.json({ ok: true, mark: MAX_MARK, status: "live-ok", md5: p.md5 });
+        }
+        if (ageMin > 10) {
+          if (!GH) return s.status(400).json({ error: "GITHUB_TOKEN غير مضبوط — التراجع محتاج تدخل أميليا" });
+          const prev = await getStorageText("ta_selfship_prev_" + p.file, 200000).catch(() => null);
+          if (prev == null) return s.status(502).json({ error: "نسخة التراجع مش موجودة — أميليا تراجع فورًا" });
+          const cur = await gh("GET", "/repos/" + GH_OWNER + "/" + GH_REPO + "/contents/vercel/" + p.file);
+          const put = await gh("PUT", "/repos/" + GH_OWNER + "/" + GH_REPO + "/contents/vercel/" + p.file, { message: "زيكو selfship rollback " + p.file + " (health failed: " + h.why + ")", content: Buffer.from(prev, "utf8").toString("base64"), sha: cur.j && cur.j.sha });
+          rec.log.unshift({ at: new Date().toISOString(), file: p.file, result: put.ok ? "rolled-back" : "rollback-failed", why: h.why });
+          rec.pending = null;
+          await memWriteJson("ta_selfship.json", rec, "زيكو selfship");
+          await hubPost("⛔ شحن ذاتي لزيكو فشل فحص الصحة (" + p.file + ": " + h.why + ") — " + (put.ok ? "اتعمل تراجع تلقائي للنسخة السابقة" : "التراجع فشل، أميليا تراجع فورًا")).catch(() => {});
+          return s.json({ ok: put.ok, mark: MAX_MARK, status: put.ok ? "rolled-back" : "rollback-failed", why: h.why });
+        }
+        return s.json({ ok: true, mark: MAX_MARK, status: "pending", why: h.why, ageMin: Math.round(ageMin) });
+      }
+      // selfship
+      if (!GH) return s.status(400).json({ error: "GITHUB_TOKEN غير مضبوط بعد" });
+      if (rec.pending) return s.status(409).json({ error: "في شحنة معلقة لفحص الصحة (" + rec.pending.file + ") — استنى نتيجتها الأول" });
+      const file = String(_b.file || ""), content = String(_b.content || "");
+      const v = validateShip(file, content);
+      if (!v.ok) return s.status(400).json({ error: "الشحنة اترفضت قبل النشر: " + v.errors.join("؛ "), errors: v.errors });
+      const cur = await gh("GET", "/repos/" + GH_OWNER + "/" + GH_REPO + "/contents/vercel/" + file);
+      const prev = cur.ok && cur.j.content ? Buffer.from(cur.j.content, "base64").toString("utf8") : "";
+      await putStorage("ta_selfship_prev_" + file, prev, "text/javascript").catch(() => {});
+      const put = await gh("PUT", "/repos/" + GH_OWNER + "/" + GH_REPO + "/contents/vercel/" + file, { message: "زيكو selfship " + file + " — " + String(_b.note || "تحسين ذاتي").slice(0, 120), content: Buffer.from(content, "utf8").toString("base64"), sha: cur.j && cur.j.sha });
+      if (!put.ok) return s.status(502).json({ error: "الشحن فشل (" + put.status + "): " + String(put.j.message || "").slice(0, 120) });
+      rec.pending = { file, md5: v.md5, prevMd5: md5hex(prev), at: Date.now(), note: String(_b.note || "").slice(0, 200) };
+      rec.log.unshift({ at: new Date().toISOString(), file, result: "shipped-pending-health", md5: v.md5, before: rec.pending.prevMd5.slice(0, 8), note: rec.pending.note });
+      rec.log = rec.log.slice(0, 50);
+      await memWriteJson("ta_selfship.json", rec, "زيكو selfship");
+      await hubPost("🚀 زيكو شحن تحسين كود ذاتي: " + file + " (قبل " + rec.pending.prevMd5.slice(0, 8) + " ← بعد " + v.md5.slice(0, 8) + ") — " + rec.pending.note + "\nفحص الصحة شغال: لو الحي ما طابقش خلال 10 دقائق بيحصل تراجع تلقائي.").catch(() => {});
+      return s.json({ ok: true, mark: MAX_MARK, status: "shipped-pending-health", file, md5: v.md5, bytes: v.bytes });
+    } catch (e) { return s.status(502).json({ error: "الشحن الذاتي فشل: " + String(e.message || e).slice(0, 140) }); }
+  }
+  if ("game_score_put" === o || "game_scores_get" === o || "game_progress_put" === o || "game_progress_get" === o) {
+    try {
+      if ("game_score_put" === o) {
+        const sc = normalizeScore(_b);
+        let scores = await memReadJson("ta_game_scores.json", []);
+        scores.unshift(sc); scores = scores.slice(0, 300);
+        await memWriteJson("ta_game_scores.json", scores, "زيكو game scores");
+        const prog = mergeProgress(await memReadJson("ta_game_progress.json", {}), { [sc.game]: { level: sc.level, best: sc.score, plays: 1 } });
+        await memWriteJson("ta_game_progress.json", prog, "زيكو game progress");
+        return s.json({ ok: true, mark: MAX_MARK, score: sc, board: leaderboard(scores, sc.game), progress: prog });
+      }
+      if ("game_scores_get" === o) {
+        const scores = await memReadJson("ta_game_scores.json", []);
+        const boards = {}; for (const g of GAMES) boards[g.id] = leaderboard(scores, g.id);
+        return s.json({ ok: true, mark: MAX_MARK, boards, games: GAMES });
+      }
+      if ("game_progress_put" === o) {
+        const prog = mergeProgress(await memReadJson("ta_game_progress.json", {}), _b.progress || {});
+        await memWriteJson("ta_game_progress.json", prog, "زيكو game progress");
+        return s.json({ ok: true, mark: MAX_MARK, progress: prog });
+      }
+      return s.json({ ok: true, mark: MAX_MARK, progress: await memReadJson("ta_game_progress.json", {}), games: GAMES, waves: { zombie: zombieWave(_b.level || 1), shooter: shooterLevel(_b.level || 1) } });
+    } catch (e) { return s.status(502).json({ error: "الألعاب فشلت: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("app_gen" === o) {
+    try {
+      const desc = String(_b.desc || "").slice(0, 1500);
+      if (!desc) return s.status(400).json({ error: "اكتب وصف التطبيق" });
+      const out = await _gemText(appGenPrompt(desc), 6000).catch(() => "");
+      const app = parseAppFiles(out);
+      if (!app) return s.status(502).json({ error: "المولّد ما رجعش تطبيق صالح — جرّب وصف أوضح" });
+      return s.json({ ok: true, mark: MAX_MARK, app, preview: appPreviewHtml(app) });
+    } catch (e) { return s.status(502).json({ error: "توليد التطبيق فشل: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("app_save" === o || "app_list" === o) {
+    try {
+      let apps = await memReadJson("ta_apps.json", null);
+      if (!apps) { apps = SEED_APPS.map(a => ({ ...a, seed: true, at: new Date().toISOString() })); await memWriteJson("ta_apps.json", apps, "زيكو apps seed"); }
+      if ("app_save" === o) {
+        const app = parseAppFiles(JSON.stringify(_b.app || {}));
+        if (!app) return s.status(400).json({ error: "تطبيق غير صالح — لازم index.html وملفات html/css/js" });
+        apps.unshift({ ...app, at: new Date().toISOString() });
+        apps = apps.slice(0, 30);
+        await memWriteJson("ta_apps.json", apps, "زيكو apps");
+        await hubPost("🏗️ زيكو بنى تطبيق جديد: «" + app.name + "» (" + app.files.length + " ملفات) — محفوظ في مكتبة تطبيقاته وجاهز للمعاينة والتصدير.").catch(() => {});
+      }
+      return s.json({ ok: true, mark: MAX_MARK, apps: apps.map(a => ({ name: a.name, seed: !!a.seed, at: a.at, files: a.files.map(f => f.name), preview: appPreviewHtml(a) })) });
+    } catch (e) { return s.status(502).json({ error: "مكتبة التطبيقات فشلت: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("headers_audit" === o) {
+    try {
+      const url = String(_b.url || "").slice(0, 300);
+      if (!/^https:\/\//.test(url)) return s.status(400).json({ error: "رابط HTTPS مطلوب" });
+      const r = await fetch(url, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(15000) }).catch(() => null);
+      if (!r) return s.status(502).json({ error: "الموقع ما ردش" });
+      const hdrs = {}; r.headers.forEach((v, k) => { hdrs[k] = v; });
+      return s.json({ ok: true, mark: MAX_MARK, url: r.url, status: r.status, audit: headersAudit(hdrs), checklist: HARDENING_CHECKLIST, note: "فحص دفاعي لهيدرز موقعك — قراءة بس، صفر هجوم" });
+    } catch (e) { return s.status(502).json({ error: "فحص الهيدرز فشل: " + String(e.message || e).slice(0, 120) }); }
+  }
+  if ("security_tools" === o) {
+    return s.json({ ok: true, mark: MAX_MARK, password: _b.password ? passwordStrength(_b.password) : null, phishing: _b.url ? phishingRisk(_b.url) : null, checklist: HARDENING_CHECKLIST, note: "أدوات دفاعية لأنظمتنا بس — صفر هجمات على أنظمة غيرنا" });
+  }
+
+  if ("site_bundle" === o) {
+    try {
+      const bundle = { name: String(_b.name || "bundle").slice(0, 80), files: Array.isArray(_b.files) ? _b.files.slice(0, 60) : [] };
+      const recent = await hubRecent(200).catch(() => []);
+      const approval = parseBundleApproval(recent, bundle.name);
+      const v = validateBundle(bundle, approval);
+      if (!v.ok) return s.status(400).json({ error: "الحزمة اترفضت: " + v.errors.join("؛ "), errors: v.errors });
+      const manifest = bundleManifest(bundle.files);
+      const text = bundleText(bundle, manifest);
+      const fname = "ta_bundle_" + bundle.name.replace(/[^a-zA-Z0-9._-]/g, "_") + ".json";
+      await putStorage(fname, JSON.stringify({ bundle, manifest, at: new Date().toISOString() }, null, 1), "application/json").catch(() => {});
+      let hubId = null;
+      if (_b.toHub) { const hp = await hubPost(text).catch(() => null); hubId = hp && hp.id; }
+      return s.json({ ok: true, mark: MAX_MARK, manifest, text, file: fname, url: pubUrl(fname), hubId, protectedTouched: v.protectedTouched, note: "الحزمة جاهزة لقياس أميليا ونشرها بعد كلمة تيفا" });
+    } catch (e) { return s.status(502).json({ error: "حزمة الموقع فشلت: " + String(e.message || e).slice(0, 120) }); }
   }
 
   if ("ocr" === o) {

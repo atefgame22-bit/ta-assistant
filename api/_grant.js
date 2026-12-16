@@ -172,7 +172,13 @@ export async function hubPost(body) {
 // before/after and reported in the 08:00/20:00 lists. HARD GATES unchanged:
 // publishing (Amelia 9+ + Teva word), spending, keys, site publishes are
 // NEVER auto-applied — those stay proposals for Amelia/Teva.
-export const SELFDEV_CATEGORIES = ["knowledge", "alert-style", "scouting", "ui-perf", "prompt", "free-tools"];
+export const SELFDEV_CATEGORIES = ["knowledge", "alert-style", "scouting", "ui-perf", "prompt", "free-tools", "games"];
+export const GAMES_POOL = [
+  { key: "shooterTime", label: "زمن جولة صياد الأهداف", values: [45, 60, 75] },
+  { key: "zombieSpeed", label: "سرعة الزومبي الأساسية", values: [0.8, 1.0, 1.2] },
+  { key: "ghostSpeed", label: "سرعة شبح البيت المرعب", values: [0.7, 0.9, 1.1] },
+  { key: "sfxVolume", label: "مستوى المؤثرات الصوتية", values: [0.3, 0.5, 0.7] },
+];
 export const PROMPT_POOL = [
   "توجيه برومبت: ابدأ كل رد إنتاجي بالحالة والأرقام ثم التفاصيل، من غير تقديرات زمن متكررة",
   "توجيه برومبت: عند طلب فيديو قدم باقة كاملة (سكريبت، عنوان فضولي، وصف، سؤال تعليق بخيارين، فكرة صورة مصغرة)",
@@ -277,6 +283,16 @@ export async function runSelfDevCycle(nowMs = Date.now()) {
       } catch {}
       out.after = "فعّلت أداة معتمدة: " + next.tool + " (" + next.use + ")";
     } else out.after = "كل الأدوات المعتمدة الحالية مفعّلة";
+  } else if (cat === "games") {
+    let cfg = { shooterTime: 60, zombieSpeed: 1.0, ghostSpeed: 0.9, sfxVolume: 0.5 };
+    try { const t = await getStorageText("ta_games_cfg.json", 20000); const j = JSON.parse(t || "{}"); if (j && typeof j === "object") cfg = { ...cfg, ...j }; } catch {}
+    const pick = GAMES_POOL[(log.idx || 0) % GAMES_POOL.length];
+    out.before = "ألعاب: " + pick.label + " = " + cfg[pick.key];
+    const vi = pick.values.indexOf(cfg[pick.key]);
+    cfg[pick.key] = pick.values[(vi + 1) % pick.values.length];
+    cfg.updatedAt = new Date(nowMs).toISOString(); cfg.by = "selfdev";
+    try { await putStorage("ta_games_cfg.json", JSON.stringify(cfg), "application/json"); } catch {}
+    out.after = "ألعاب: حسّنت " + pick.label + " → " + cfg[pick.key] + " (يطبق عند فتح مكتبة الألعاب)";
   } else {
     let scout = { entries: [] };
     try { const t = await getStorageText("ta_scout_log.json", 200000); const j = JSON.parse(t || "{}"); if (j && Array.isArray(j.entries)) scout = j; } catch {}
@@ -348,15 +364,82 @@ export async function hubAlerts(msgs) {
   if (changed) { try { await putStorage("ta_alert_sent.json", JSON.stringify({ ids: [...seen].slice(-200) }), "application/json"); } catch {} }
   return out;
 }
-// Amelia approval of self-improvement items: «اعتمد 1،3،5» style.
-export function parseApproval(body) {
+// Amelia approval of self-improvement items — STRICT (Hub 1268 fix for the
+// 1262 false positive, where scores/times/delivery numbering were read as
+// «approved items»). An approval counts ONLY when Amelia's message:
+//   (1) explicitly references a published self-dev list by its Hub message id
+//       («قائمة 1259» / «رسالة 1259» / «قائمة التطوير 1259» / «#1259»),
+//   (2) carries an approval word (اعتمد/معتمد/وافقت), and
+//   (3) names item numbers that actually exist in that referenced list.
+// Numbers from scores (8.5/10, 9+), times (08:00), versions (20261216-0208),
+// dates, or delivery numbering are never items: candidates are extracted
+// only from the approval clause, stripped of time/score/version shapes, and
+// intersected with the referenced list. Numbers outside the list are
+// reported as ignored, never approved. Returns null when there is no valid
+// referenced approval; otherwise { refId, approved:[{n,text}], ignored:[n] }.
+const _arDigits = str => String(str || "").replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g, c => "۰۱۲۳۴۵۶۷۸۹".indexOf(c));
+export function approvalRefId(body) {
+  const b = _arDigits(body);
+  const m = b.match(/(?:قائمة(?:\s*التطوير)?|رسالة|list|#)\s*#?\s*(\d{3,6})/i);
+  return m ? parseInt(m[1], 10) : null;
+}
+export function approvalCandidates(body) {
+  let b = _arDigits(body);
+  // Strip shapes that are never item numbers: versions, times, scores, dates.
+  b = b.replace(/\d{8}-\d{4}/g, " ").replace(/\d{1,2}:\d{2}/g, " ")
+    .replace(/\d+(?:\.\d+)?\s*\/\s*10/g, " ").replace(/\d+(?:\.\d+)?\s*\+/g, " ")
+    .replace(/\d+\.\d+/g, " ").replace(/\d{4}[-/]\d{1,2}[-/]\d{1,2}/g, " ");
+  // Only approval-relevant lines count: lines carrying the approval word,
+  // plus enumerated item lines («1) …») that carry the quoted item texts.
+  // Delivery numbering in ordinary messages still yields zero approvals
+  // because parseApproval additionally requires an explicit list reference
+  // AND the item's exact text quoted in the message.
+  const clause = b.split("\n").filter(ln => /اعتمد|معتمد|وافقت|موافقة/.test(ln) || /^\s*\d{1,2}\s*[.)]/.test(ln)).join("\n");
+  const src = clause || "";
+  const nums = [...src.matchAll(/(?:^|[^\d])(\d{1,2})(?!\d)/g)]
+    .map(x => parseInt(x[1], 10)).filter(n => n >= 1 && n <= 20);
+  return [...new Set(nums)];
+}
+const _normQuote = str => _arDigits(str).replace(/[«»"“”]/g, "").replace(/\s+/g, " ").trim();
+export function itemQuoted(approvalBody, itemText) {
+  const hay = _normQuote(approvalBody);
+  const needle = _normQuote(itemText);
+  if (!needle) return false;
+  return hay.includes(needle) || hay.includes(needle.slice(0, 40));
+}
+export function parseApproval(body, messages) {
   const b = String(body || "");
   if (!/اعتمد|معتمد|وافقت|موافقة/.test(b)) return null;
-  const nums = [...b.matchAll(/(?:^|[^0-9٠-٩])([0-9٠-٩]{1,2})(?![0-9٠-٩])/g)]
-    .map(x => parseInt(x[1].replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)), 10))
-    .filter(n => n >= 1 && n <= 20);
-  const uniq = [...new Set(nums)];
-  return uniq.length ? uniq : null;
+  const refId = approvalRefId(b);
+  if (!refId) return null;
+  const listMsg = (messages || []).find(m => +m.id === refId && isOwnSender(m.sender) && String(m.body || "").includes("قائمة تطويري الذاتي"));
+  if (!listMsg) return null;
+  const items = extractListItems(listMsg.body);
+  const cands = approvalCandidates(b).filter(n => n !== refId);
+  // Hub 1277 acceptance (ج): the approval message must QUOTE each chosen
+  // item's exact text. A bare number — even one existing in the list — is
+  // not an approval; it is reported as ignored.
+  const approved = cands.filter(n => items[n] && itemQuoted(b, items[n])).map(n => ({ n, text: items[n] }));
+  const approvedNums = new Set(approved.map(a => a.n));
+  const ignored = cands.filter(n => !approvedNums.has(n));
+  if (!approved.length && !ignored.length) return null;
+  return { refId, approved, ignored };
+}
+// Auto-ack kill-switch (Hub 1277 containment): the ack path stays DISABLED
+// until Amelia enables it in the Hub («تفعيل إقرار الاعتماد») after the
+// patched parser passes acceptance tests and she measures it live. While
+// disabled, valid approvals are recorded as pending — zero ack posts, zero
+// tasks, zero execution.
+export function ackEnabled(messages) {
+  return (messages || []).some(m => m.sender === "Muse" && /تفعيل\s*إقرار\s*الاعتماد/.test(String(m.body || "")));
+}
+export function approvalAckText(appr, made) {
+  const lines = ["✅ اعتماد قائمة " + appr.refId + " — بنود معتمدة من أميليا:"];
+  for (const a of appr.approved) lines.push(a.n + ") «" + a.text + "»");
+  lines.push("اتسجلت " + made + " مهمة تنفيذ بالنصوص دي بالحرف.");
+  if (appr.ignored && appr.ignored.length) lines.push("أرقام اتجاهلت (مش موجودة في القائمة " + appr.refId + "): " + appr.ignored.join("، "));
+  lines.push("اللي أقدر عليه سيرفريًا أنفذه، والباقي يدخل تحديث أميليا الساعي. صفر نشر/صرف قبل البوابات. — زيكو");
+  return lines.join("\n");
 }
 export function extractListItems(body) {
   const items = {};
