@@ -2,17 +2,21 @@ name: Deploy to Vercel
 on:
   push:
     branches: [main]
-    paths: ['index.html','version.json','sw.js','manifest.json','ta-pro.js','vercel.json','package.json','public.html','api/**','.well-known/**','.github/workflows/deploy-vercel.yml']
+    paths: ['index.html','version.json','sw.js','manifest.json','ta-pro.js','ta-pro*.js','vercel.json','package.json','public.html','icon.svg','icon-*.b64.txt','api/**','.well-known/**','.github/workflows/deploy-vercel.yml']
   workflow_dispatch:
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch PWA icons from production
+      - name: Materialize PWA icons from committed base64
         run: |
-          curl -fsSL -o icon-192.png https://zx-assistant-thigo3.vercel.app/icon-192.png
-          curl -fsSL -o icon-512.png https://zx-assistant-thigo3.vercel.app/icon-512.png
+          base64 -d icon-192.b64.txt > icon-192.png
+          base64 -d icon-512.b64.txt > icon-512.png
+          file icon-192.png icon-512.png
+          # Icon bytes are pinned: on an intentional icon change, update the .b64.txt files and these md5 lines together.
+          test "$(md5sum icon-192.png | cut -d' ' -f1)" = "c7b1b78fdb72ace3e0a16901ec0493c1"
+          test "$(md5sum icon-512.png | cut -d' ' -f1)" = "48308a0da5cc6d1ef2a30fdc80b51bcb"
       - uses: amondnet/vercel-action@v25
         with:
           vercel-version: latest
