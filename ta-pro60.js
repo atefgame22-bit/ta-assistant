@@ -205,14 +205,14 @@
         i.onerror = function (e) { if (!done) { done = true; clearTimeout(to); rej(e); } };
         i.src = dataUrl;
       });
-      var max = 1280;
+      var max = 1568;
       var scale = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-      if (scale < 1) {
+      if (scale < 1 || (file.size || 0) > 250000) {
         var cv = document.createElement('canvas');
         cv.width = Math.round((img.naturalWidth || 1) * scale);
         cv.height = Math.round((img.naturalHeight || 1) * scale);
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-        dataUrl = cv.toDataURL('image/jpeg', 0.85);
+        dataUrl = cv.toDataURL('image/jpeg', 0.82);
       }
     } catch (e) { /* keep original dataUrl */ }
     var m = dataUrl.match(/^data:([^;]+);base64,(.*)$/);
@@ -227,13 +227,42 @@
     var j = await r.json().catch(function () { return {}; });
     return (j && j.reply) ? String(j.reply) : '';
   }
+  var VISION_CAT_AR = {
+    timeout: 'مهلة تحليل الصورة خلصت',
+    quota: 'حصة النموذج مضغوطة دلوقتي',
+    network: 'الاتصال بالنموذج وقع',
+    model: 'النموذج رجّع خطأ مؤقت',
+    empty: 'النموذج رجّع رد فاضي',
+    'bad-image': 'الصورة نفسها مش مقروءة للنموذج',
+    'bad-request': 'طلب التحليل اترفض',
+    auth: 'مفتاح النموذج مرفوض',
+    'model-missing': 'الموديل مش متاح'
+  };
+  var VISION_TRANSIENT = { timeout: 1, quota: 1, network: 1, model: 1, empty: 1 };
   async function visionUnderstand(base64, mime, prompt) {
-    var r = await fetch('/api/vision', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: tok(), image: base64, mime: mime, prompt: prompt })
-    });
-    var j = await r.json().catch(function () { return {}; });
-    return (j && j.ok && j.reply) ? String(j.reply) : '';
+    var last = { text: '', category: 'network', attempts: 0 };
+    for (var attempt = 0; attempt < 2; attempt++) {
+      last.attempts = attempt + 1;
+      try {
+        var r = await fetch('/api/vision', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: tok(), image: base64, mime: mime, prompt: prompt })
+        });
+        var j = await r.json().catch(function () { return {}; });
+        if (j && j.ok && j.reply) return { text: String(j.reply), category: '', attempts: attempt + 1 };
+        last.category = (j && j.category) || (r.status === 401 ? 'auth' : 'model');
+        last.detail = (j && j.detail) || '';
+      } catch (e) {
+        last.category = 'network';
+        last.detail = String(e && e.message || e);
+      }
+      if (attempt === 0 && VISION_TRANSIENT[last.category]) {
+        await new Promise(function (res) { setTimeout(res, 1200); });
+        continue;
+      }
+      break;
+    }
+    return last;
   }
 
   function loadProjectsLocal() {
@@ -312,8 +341,9 @@
       var brief = null, replyText = '', note = '', extraText = '';
       if (plan.kind === 'image') {
         if (!payload || !payload.base64) throw new Error('الصورة ما اتقرتش');
-        var vtext = await visionUnderstand(payload.base64, payload.mime, L.buildVisionPrompt(projectsCtx));
-        if (!vtext) throw new Error('تحليل الصورة وقف لحظيًا — جرّب تاني');
+        var vres = await visionUnderstand(payload.base64, payload.mime, L.buildVisionPrompt(projectsCtx));
+        var vtext = (vres && vres.text) || '';
+        if (!vtext) throw new Error('تحليل الصورة وقف: ' + (VISION_CAT_AR[(vres && vres.category) || 'model'] || 'خطأ مؤقت') + ' بعد ' + ((vres && vres.attempts) || 1) + ' محاولة — جرّب تاني بعد دقيقة');
         extraText = vtext;
         brief = l58 ? l58.extractBrief(file.name, vtext) : null;
         replyText = L.composeReply(vtext, brief, l58 ? l58.briefText : null, '');
