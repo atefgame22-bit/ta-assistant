@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b1025">
+<title>أميليا — مكالمة صوتية</title>
+<link rel="manifest" href="/manifest.json">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100dvh; font-family: system-ui, "Segoe UI", Tahoma, sans-serif;
+    background: radial-gradient(120% 90% at 50% 0%, #3a2158 0%, #1b1025 55%, #120a1a 100%);
+    color: #f5eefc; display: flex; flex-direction: column; align-items: center;
+    padding: max(20px, env(safe-area-inset-top)) 18px max(20px, env(safe-area-inset-bottom));
+  }
+  h1 { font-size: 30px; margin: 10px 0 2px; font-weight: 700; }
+  .sub { color: #cbb8e8; font-size: 15px; margin: 0 0 8px; }
+  .orb-wrap { position: relative; width: 190px; height: 190px; margin: 26px 0 10px; }
+  .orb {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffd9ec, #e879c6 38%, #8b4fd8 72%, #4c2a85);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 84px; font-weight: 700; color: rgba(255,255,255,.92);
+    box-shadow: 0 18px 60px rgba(180,90,220,.45);
+    transition: transform .35s ease;
+  }
+  .ring { position: absolute; inset: -14px; border-radius: 50%; border: 2px solid rgba(232,121,198,.0); }
+  body[data-state="listening"] .orb { transform: scale(1.05); }
+  body[data-state="listening"] .ring { border-color: rgba(120,230,180,.75); animation: pulse 1.4s infinite; }
+  body[data-state="thinking"] .ring { border-color: rgba(255,210,120,.8); animation: pulse 1s infinite; }
+  body[data-state="speaking"] .orb { animation: breathe 1.6s ease-in-out infinite; }
+  body[data-state="speaking"] .ring { border-color: rgba(232,121,198,.8); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0% { transform: scale(.96); opacity: .9; } 70% { transform: scale(1.1); opacity: 0; } 100% { opacity: 0; } }
+  @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+  #status { font-size: 19px; min-height: 28px; text-align: center; color: #efe6ff; margin: 6px 0 2px; }
+  #timer { color: #b9a3d9; font-size: 14px; min-height: 20px; }
+  .controls { display: flex; gap: 22px; align-items: center; margin: 22px 0 6px; }
+  button { font-family: inherit; border: 0; cursor: pointer; }
+  .big {
+    width: 92px; height: 92px; border-radius: 50%; font-size: 38px; color: #fff;
+    background: linear-gradient(145deg, #34c77b, #1d9e5f); box-shadow: 0 12px 34px rgba(40,200,120,.4);
+  }
+  .big.rec { background: linear-gradient(145deg, #e84d6f, #c22b4e); box-shadow: 0 12px 34px rgba(230,70,110,.45); }
+  .side {
+    width: 60px; height: 60px; border-radius: 50%; font-size: 24px; color: #efe6ff;
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22);
+  }
+  .side:disabled { opacity: .35; }
+  .labels { display: flex; gap: 22px; color: #cbb8e8; font-size: 13px; }
+  .labels span { width: 92px; text-align: center; }
+  .labels span.small { width: 60px; }
+  #log {
+    width: 100%; max-width: 520px; flex: 1; overflow-y: auto; margin-top: 16px;
+    display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px;
+  }
+  .bubble { max-width: 85%; padding: 9px 14px; border-radius: 18px; font-size: 16px; line-height: 1.55; }
+  .me { align-self: flex-start; background: rgba(90,200,150,.22); border: 1px solid rgba(90,200,150,.35); }
+  .her { align-self: flex-end; background: rgba(190,120,235,.2); border: 1px solid rgba(190,120,235,.35); }
+  #textrow { display: none; width: 100%; max-width: 520px; gap: 8px; margin-top: 10px; }
+  #textrow input {
+    flex: 1; padding: 13px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25);
+    background: rgba(255,255,255,.08); color: #fff; font-size: 16px; font-family: inherit;
+  }
+  #textrow button { padding: 0 22px; border-radius: 999px; background: #8b4fd8; color: #fff; font-size: 16px; }
+  .card {
+    width: 100%; max-width: 420px; margin-top: 8vh; background: rgba(255,255,255,.07);
+    border: 1px solid rgba(255,255,255,.16); border-radius: 24px; padding: 26px 22px; text-align: center;
+  }
+  .card input {
+    width: 100%; padding: 14px 16px; margin: 8px 0; border-radius: 14px; font-size: 18px;
+    border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.25); color: #fff;
+    font-family: inherit; text-align: center;
+  }
+  .card button {
+    width: 100%; padding: 15px; margin-top: 12px; border-radius: 14px; font-size: 19px;
+    background: linear-gradient(145deg, #a55eea, #7d3fd1); color: #fff; font-weight: 700;
+  }
+  #loginErr { color: #ff9db4; min-height: 22px; font-size: 15px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body data-state="idle">
+
+<section id="login" class="card hidden">
+  <div style="font-size:56px">🌸</div>
+  <h1>أميليا</h1>
+  <p class="sub">مكالمة صوتية خاصة بيك يا تيفا</p>
+  <input id="phone" inputmode="tel" autocomplete="tel" placeholder="رقم موبايلك">
+  <input id="pin" inputmode="numeric" type="password" autocomplete="current-password" placeholder="الرمز السري بتاع زيكو">
+  <div id="loginErr"></div>
+  <button id="loginBtn">دخول</button>
+</section>
+
+<main id="call" class="hidden" style="display:flex;flex-direction:column;align-items:center;width:100%;flex:1">
+  <h1>أميليا</h1>
+  <p class="sub">أنا معاك يا تيفا 🌸</p>
+  <div class="orb-wrap"><div class="ring"></div><div class="orb">أ</div></div>
+  <div id="status">دوس على الزرار الأخضر وكلمني</div>
+  <div id="timer"></div>
+  <div class="controls">
+    <button id="stopBtn" class="side" title="وقفي الكلام" disabled>⏹</button>
+    <button id="micBtn" class="big" title="اتكلم">🎙️</button>
+    <button id="endBtn" class="side" title="إنهاء المكالمة">📴</button>
+  </div>
+  <div class="labels"><span class="small">وقفي</span><span id="micLabel">اتكلم</span><span class="small">إنهاء</span></div>
+  <div id="log"></div>
+  <div id="textrow">
+    <input id="textIn" placeholder="أو اكتب هنا لو مش عايز تتكلم">
+    <button id="textSend">ابعت</button>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let token = localStorage.getItem("amelia_call_token") || "";
+let history = [];
+let state = "idle"; // idle | listening | thinking | speaking
+let stream = null, recorder = null, chunks = [], audioCtx = null, analyser = null, vadTimer = null;
+let heardVoice = false, silenceSince = 0, recStarted = 0;
+let player = new Audio();
+let callStarted = null, timerInt = null, wakeLock = null;
+let greeted = false;
+
+function setState(s, msg) {
+  state = s;
+  document.body.dataset.state = s;
+  if (msg) $("status").textContent = msg;
+  $("micBtn").classList.toggle("rec", s === "listening");
+  $("micBtn").textContent = s === "listening" ? "⏺️" : "🎙️";
+  $("micLabel").textContent = s === "listening" ? "خلصت؟ دوس" : (s === "speaking" ? "قاطعها واتكلم" : "اتكلم");
+  $("stopBtn").disabled = s !== "speaking";
+}
+function bubble(text, who) {
+  const d = document.createElement("div");
+  d.className = "bubble " + who; d.textContent = text;
+  $("log").appendChild(d); $("log").scrollTop = $("log").scrollHeight;
+}
+async function api(payload) {
+  const r = await fetch("/api/amelia-call", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, history, ...payload }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { logout(); throw new Error("انتهت الجلسة، ادخل تاني"); }
+  if (!r.ok || !j.ok) throw new Error(j.error || "حصلت مشكلة، جرّب تاني");
+  return j;
+}
+function playReply(j) {
+  if (j.heard) { bubble(j.heard, "me"); history.push({ role: "user", content: j.heard }); }
+  if (j.reply) { bubble(j.reply, "her"); history.push({ role: "assistant", content: j.reply }); }
+  history = history.slice(-16);
+  if (!j.audio) { setState("idle", "دوس على الزرار الأخضر وكلمني"); return; }
+  player.src = "data:" + (j.mime || "audio/wav") + ";base64," + j.audio;
+  setState("speaking", "أميليا بتتكلم…");
+  player.play().catch(() => setState("idle", "دوس على الزرار الأخضر وكلمني"));
+}
+player.addEventListener("ended", () => {
+  if (state === "speaking") startListening(true);
+});
+player.addEventListener("pause", () => {
+  if (state === "speaking" && player.ended) return;
+});
+
+async function ensureStream() {
+  if (stream && stream.active) return stream;
+  stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = audioCtx.createMediaStreamSource(stream);
+  analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+  src.connect(analyser);
+  return stream;
+}
+function rms() {
+  const buf = new Uint8Array(analyser.fftSize);
+  analyser.getByteTimeDomainData(buf);
+  let sum = 0;
+  for (const v of buf) { const d = (v - 128) / 128; sum += d * d; }
+  return Math.sqrt(sum / buf.length);
+}
+async function startListening(auto) {
+  if (state === "listening" || state === "thinking") return;
+  try {
+    await ensureStream();
+    if (audioCtx.state === "suspended") await audioCtx.resume();
+  } catch (e) {
+    setState("idle", "محتاجة إذن الميكروفون عشان أسمعك");
+    $("textrow").style.display = "flex";
+    return;
+  }
+  chunks = []; heardVoice = false; silenceSince = 0; recStarted = Date.now();
+  const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus"
+    : MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "";
+  recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  recorder.onstop = sendRecording;
+  recorder.start(250);
+  setState("listening", auto ? "سامعاك يا تيفا، اتكلم براحتك" : "سامعاك… اتكلم");
+  clearInterval(vadTimer);
+  vadTimer = setInterval(() => {
+    if (state !== "listening") { clearInterval(vadTimer); return; }
+    const level = rms(), now = Date.now();
+    if (level > 0.035) { heardVoice = true; silenceSince = 0; }
+    else if (heardVoice) {
+      if (!silenceSince) silenceSince = now;
+      else if (now - silenceSince > 1600) stopListening();
+    }
+    if (now - recStarted > 90000) stopListening();
+    if (!heardVoice && now - recStarted > 20000) { // long silence: rest, don't send
+      clearInterval(vadTimer);
+      recorder.onstop = null; try { recorder.stop(); } catch (e) {}
+      setState("idle", "أنا هنا لما تحب تتكلم، دوس الزرار الأخضر");
+    }
+  }, 120);
+}
+function stopListening() {
+  clearInterval(vadTimer);
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+}
+async function sendRecording() {
+  const type = recorder.mimeType || "audio/webm";
+  const blob = new Blob(chunks, { type });
+  if (blob.size < 2500) { setState("idle", "مسمعتش حاجة، دوس واتكلم تاني"); return; }
+  setState("thinking", "بفكر في كلامك…");
+  try {
+    const b64 = await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result).split(",")[1]);
+      fr.onerror = rej; fr.readAsDataURL(blob);
+    });
+    const j = await api({ action: "turn", audio: b64, mime: type });
+    if (j.empty) { setState("idle", "مسمعتش كلام واضح، جرّب تاني"); return; }
+    playReply(j);
+  } catch (e) { setState("idle", e.message); }
+}
+
+$("micBtn").onclick = async () => {
+  if (!callStarted) startCallTimer();
+  if (state === "listening") { stopListening(); return; }
+  if (state === "speaking") { player.pause(); player.currentTime = 0; }
+  if (state === "thinking") return;
+  if (!greeted) { greeted = true; await greet(); return; }
+  startListening(false);
+};
+$("stopBtn").onclick = () => {
+  player.pause(); player.currentTime = 0;
+  setState("idle", "تمام، سكت. دوس الزرار الأخضر لما تحب نكمل");
+};
+$("endBtn").onclick = () => {
+  player.pause(); clearInterval(vadTimer);
+  if (recorder && recorder.state !== "inactive") { recorder.onstop = null; try { recorder.stop(); } catch (e) {} }
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; greeted = false; callStarted = null;
+  clearInterval(timerInt); $("timer").textContent = "";
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  setState("idle", "المكالمة خلصت. أنا هنا وقت ما تحتاجني يا تيفا 🌸");
+};
+async function greet() {
+  setState("thinking", "بتصل بيك…");
+  startCallTimer();
+  try { playReply(await api({ action: "greet" })); }
+  catch (e) { setState("idle", e.message); }
+}
+function startCallTimer() {
+  if (callStarted) return;
+  callStarted = Date.now();
+  timerInt = setInterval(() => {
+    const s = Math.floor((Date.now() - callStarted) / 1000);
+    $("timer").textContent = "مدة المكالمة " + String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+  }, 1000);
+  if (navigator.wakeLock) navigator.wakeLock.request("screen").then(w => wakeLock = w).catch(() => {});
+}
+$("textSend").onclick = async () => {
+  const t = $("textIn").value.trim(); if (!t) return;
+  $("textIn").value = ""; greeted = true; startCallTimer();
+  setState("thinking", "بفكر في كلامك…");
+  try { playReply(await api({ action: "text", text: t })); }
+  catch (e) { setState("idle", e.message); }
+};
+$("textIn").addEventListener("keydown", e => { if (e.key === "Enter") $("textSend").click(); });
+
+function showCall() {
+  $("login").classList.add("hidden");
+  $("call").classList.remove("hidden");
+  $("textrow").style.display = "flex";
+  setState("idle", "دوس على الزرار الأخضر وكلمني");
+}
+function logout() {
+  token = ""; localStorage.removeItem("amelia_call_token");
+  $("call").classList.add("hidden");
+  $("login").classList.remove("hidden");
+}
+$("loginBtn").onclick = async () => {
+  $("loginErr").textContent = "لحظة…";
+  try {
+    const r = await fetch("/api/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: $("phone").value, pin: $("pin").value }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || "رقم أو رمز غير صحيح");
+    if (j.role !== "owner") throw new Error("المكالمة دي خاصة بتيفا بس");
+    token = j.token;
+    localStorage.setItem("amelia_call_token", token);
+    $("loginErr").textContent = "";
+    showCall();
+  } catch (e) { $("loginErr").textContent = e.message; }
+};
+if (token) showCall(); else logout();
+</script>
+</body>
+</html>
