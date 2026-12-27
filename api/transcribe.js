@@ -5,6 +5,7 @@
 // is only the fallback when audio understanding fails.
 import crypto from "crypto";
 import { geminiGenerate, geminiKeys } from "./_gemini.js";
+import ameliaCall from "./_amelia.js";
 
 export const HEAR_MARKER = "ta-voice-hear-v1";
 
@@ -108,6 +109,9 @@ async function hearAudio(buf, mime) {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
+  // Amelia private voice call (Teva 2026-12-27): routed here to stay
+  // within the Hobby 12-function limit; handler in _amelia.js.
+  if (String(req.body?.action || "").startsWith("amelia-")) return ameliaCall(req, res);
   const { token, audio, mime, action, text, voice } = req.body || {};
   if (!authed(token)) return res.status(401).json({ error: "غير مصرّح" });
 

@@ -22,13 +22,12 @@
     background: radial-gradient(circle at 35% 30%, #ffd9ec, #e879c6 38%, #8b4fd8 72%, #4c2a85);
     display: flex; align-items: center; justify-content: center;
     font-size: 84px; font-weight: 700; color: rgba(255,255,255,.92);
-    box-shadow: 0 18px 60px rgba(180,90,220,.45);
-    transition: transform .35s ease;
+    box-shadow: 0 18px 60px rgba(180,90,220,.45); transition: transform .35s ease;
   }
-  .ring { position: absolute; inset: -14px; border-radius: 50%; border: 2px solid rgba(232,121,198,.0); }
+  .ring { position: absolute; inset: -14px; border-radius: 50%; border: 2px solid rgba(232,121,198,0); }
   body[data-state="listening"] .orb { transform: scale(1.05); }
   body[data-state="listening"] .ring { border-color: rgba(120,230,180,.75); animation: pulse 1.4s infinite; }
-  body[data-state="thinking"] .ring { border-color: rgba(255,210,120,.8); animation: pulse 1s infinite; }
+  body[data-state="connecting"] .ring, body[data-state="thinking"] .ring { border-color: rgba(255,210,120,.8); animation: pulse 1s infinite; }
   body[data-state="speaking"] .orb { animation: breathe 1.6s ease-in-out infinite; }
   body[data-state="speaking"] .ring { border-color: rgba(232,121,198,.8); animation: pulse 1.6s infinite; }
   @keyframes pulse { 0% { transform: scale(.96); opacity: .9; } 70% { transform: scale(1.1); opacity: 0; } 100% { opacity: 0; } }
@@ -41,12 +40,12 @@
     width: 92px; height: 92px; border-radius: 50%; font-size: 38px; color: #fff;
     background: linear-gradient(145deg, #34c77b, #1d9e5f); box-shadow: 0 12px 34px rgba(40,200,120,.4);
   }
-  .big.rec { background: linear-gradient(145deg, #e84d6f, #c22b4e); box-shadow: 0 12px 34px rgba(230,70,110,.45); }
+  .big.end { background: linear-gradient(145deg, #e84d6f, #c22b4e); box-shadow: 0 12px 34px rgba(230,70,110,.45); }
   .side {
     width: 60px; height: 60px; border-radius: 50%; font-size: 24px; color: #efe6ff;
     background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22);
   }
-  .side:disabled { opacity: .35; }
+  .side.off { background: rgba(232,77,111,.35); }
   .labels { display: flex; gap: 22px; color: #cbb8e8; font-size: 13px; }
   .labels span { width: 92px; text-align: center; }
   .labels span.small { width: 60px; }
@@ -96,14 +95,14 @@
   <h1>أميليا</h1>
   <p class="sub">أنا معاك يا تيفا 🌸</p>
   <div class="orb-wrap"><div class="ring"></div><div class="orb">أ</div></div>
-  <div id="status">دوس على الزرار الأخضر وكلمني</div>
+  <div id="status">دوس اتصال وأنا هرد عليك على طول</div>
   <div id="timer"></div>
   <div class="controls">
-    <button id="stopBtn" class="side" title="وقفي الكلام" disabled>⏹</button>
-    <button id="micBtn" class="big" title="اتكلم">🎙️</button>
-    <button id="endBtn" class="side" title="إنهاء المكالمة">📴</button>
+    <button id="muteBtn" class="side" title="كتم الميكروفون">🎙️</button>
+    <button id="callBtn" class="big" title="اتصال">📞</button>
+    <button id="speakerBtn" class="side" title="إسكات أميليا">🔊</button>
   </div>
-  <div class="labels"><span class="small">وقفي</span><span id="micLabel">اتكلم</span><span class="small">إنهاء</span></div>
+  <div class="labels"><span class="small" id="muteLabel">المايك</span><span id="callLabel">اتصال</span><span class="small">الصوت</span></div>
   <div id="log"></div>
   <div id="textrow">
     <input id="textIn" placeholder="أو اكتب هنا لو مش عايز تتكلم">
@@ -115,21 +114,23 @@
 const $ = id => document.getElementById(id);
 let token = localStorage.getItem("amelia_call_token") || "";
 let history = [];
-let state = "idle"; // idle | listening | thinking | speaking
+let inCall = false, muted = false;
+let state = "idle"; // idle | connecting | listening | thinking | speaking
 let stream = null, recorder = null, chunks = [], audioCtx = null, analyser = null, vadTimer = null;
-let heardVoice = false, silenceSince = 0, recStarted = 0;
+let heardVoice = false, silenceSince = 0, recStarted = 0, loudSince = 0;
 let player = new Audio();
+let playQueue = [], playing = false, speakGen = 0;
 let callStarted = null, timerInt = null, wakeLock = null;
-let greeted = false;
 
 function setState(s, msg) {
-  state = s;
-  document.body.dataset.state = s;
+  state = s; document.body.dataset.state = s;
   if (msg) $("status").textContent = msg;
-  $("micBtn").classList.toggle("rec", s === "listening");
-  $("micBtn").textContent = s === "listening" ? "⏺️" : "🎙️";
-  $("micLabel").textContent = s === "listening" ? "خلصت؟ دوس" : (s === "speaking" ? "قاطعها واتكلم" : "اتكلم");
-  $("stopBtn").disabled = s !== "speaking";
+  $("callBtn").classList.toggle("end", inCall);
+  $("callBtn").textContent = inCall ? "📴" : "📞";
+  $("callLabel").textContent = inCall ? "إنهاء" : "اتصال";
+  $("muteBtn").textContent = muted ? "🔇" : "🎙️";
+  $("muteBtn").classList.toggle("off", muted);
+  $("muteLabel").textContent = muted ? "مكتوم" : "المايك";
 }
 function bubble(text, who) {
   const d = document.createElement("div");
@@ -137,34 +138,65 @@ function bubble(text, who) {
   $("log").appendChild(d); $("log").scrollTop = $("log").scrollHeight;
 }
 async function api(payload) {
-  const r = await fetch("/api/amelia-call", {
+  const r = await fetch("/api/transcribe", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token, history, ...payload }),
+    body: JSON.stringify({ token, history, ...payload, action: "amelia-" + payload.action }),
   });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401) { logout(); throw new Error("انتهت الجلسة، ادخل تاني"); }
+  if (r.status === 401) { endCall(); logout(); throw new Error("انتهت الجلسة، ادخل تاني"); }
   if (!r.ok || !j.ok) throw new Error(j.error || "حصلت مشكلة، جرّب تاني");
   return j;
 }
-function playReply(j) {
+
+// ---- speaking: sentence-by-sentence so she starts fast ----
+function sentences(text) {
+  const parts = String(text).match(/[^.!؟?،\n]+[.!؟?،]?/g) || [text];
+  const out = []; let cur = "";
+  for (const p of parts) {
+    cur += p;
+    if (cur.trim().length >= 25) { out.push(cur.trim()); cur = ""; }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out.length ? out : [text];
+}
+async function speakReply(j) {
   if (j.heard) { bubble(j.heard, "me"); history.push({ role: "user", content: j.heard }); }
   if (j.reply) { bubble(j.reply, "her"); history.push({ role: "assistant", content: j.reply }); }
   history = history.slice(-16);
-  if (!j.audio) { setState("idle", "دوس على الزرار الأخضر وكلمني"); return; }
-  player.src = "data:" + (j.mime || "audio/wav") + ";base64," + j.audio;
+  if (!j.reply || !inCall) { if (inCall) listen(); return; }
+  const gen = ++speakGen;
+  playQueue = sentences(j.reply).map(text => ({ text, audio: null }));
   setState("speaking", "أميليا بتتكلم…");
-  player.play().catch(() => setState("idle", "دوس على الزرار الأخضر وكلمني"));
+  // fetch first sentence now, rest in background
+  playQueue[0].audio = api({ action: "tts", text: playQueue[0].text }).catch(() => null);
+  for (let i = 1; i < playQueue.length; i++)
+    playQueue[i].audio = api({ action: "tts", text: playQueue[i].text }).catch(() => null);
+  playing = true;
+  while (playQueue.length && gen === speakGen && inCall) {
+    const item = playQueue.shift();
+    const voice = await item.audio;
+    if (gen !== speakGen || !inCall) break;
+    if (!voice || !voice.audio) continue;
+    await new Promise(resolve => {
+      player.src = "data:" + (voice.mime || "audio/wav") + ";base64," + voice.audio;
+      player.onended = resolve; player.onerror = resolve;
+      player.play().catch(resolve);
+    });
+  }
+  playing = false;
+  if (gen === speakGen && inCall) listen();
 }
-player.addEventListener("ended", () => {
-  if (state === "speaking") startListening(true);
-});
-player.addEventListener("pause", () => {
-  if (state === "speaking" && player.ended) return;
-});
+function stopSpeaking() {
+  speakGen++; playQueue = []; playing = false;
+  player.pause(); try { player.currentTime = 0; } catch (e) {}
+}
 
+// ---- listening: open mic, VAD endpoint, auto turn-taking ----
 async function ensureStream() {
   if (stream && stream.active) return stream;
-  stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   const src = audioCtx.createMediaStreamSource(stream);
   analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
@@ -172,109 +204,122 @@ async function ensureStream() {
   return stream;
 }
 function rms() {
+  if (!analyser) return 0;
   const buf = new Uint8Array(analyser.fftSize);
   analyser.getByteTimeDomainData(buf);
   let sum = 0;
   for (const v of buf) { const d = (v - 128) / 128; sum += d * d; }
   return Math.sqrt(sum / buf.length);
 }
-async function startListening(auto) {
+async function listen() {
+  if (!inCall || muted) { if (inCall) setState("idle", "المايك مكتوم، دوس عليه عشان تفتحه"); return; }
   if (state === "listening" || state === "thinking") return;
   try {
     await ensureStream();
     if (audioCtx.state === "suspended") await audioCtx.resume();
   } catch (e) {
     setState("idle", "محتاجة إذن الميكروفون عشان أسمعك");
-    $("textrow").style.display = "flex";
     return;
   }
+  if (!inCall) return;
   chunks = []; heardVoice = false; silenceSince = 0; recStarted = Date.now();
   const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus"
     : MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "";
   recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
   recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-  recorder.onstop = sendRecording;
-  recorder.start(250);
-  setState("listening", auto ? "سامعاك يا تيفا، اتكلم براحتك" : "سامعاك… اتكلم");
+  recorder.onstop = sendTurn;
+  recorder.start(200);
+  setState("listening", "سامعاك يا تيفا، اتكلم براحتك");
   clearInterval(vadTimer);
   vadTimer = setInterval(() => {
-    if (state !== "listening") { clearInterval(vadTimer); return; }
+    if (!inCall || state !== "listening") { clearInterval(vadTimer); return; }
     const level = rms(), now = Date.now();
     if (level > 0.035) { heardVoice = true; silenceSince = 0; }
     else if (heardVoice) {
       if (!silenceSince) silenceSince = now;
-      else if (now - silenceSince > 1600) stopListening();
+      else if (now - silenceSince > 1300) stopRecorder();
     }
-    if (now - recStarted > 90000) stopListening();
-    if (!heardVoice && now - recStarted > 20000) { // long silence: rest, don't send
-      clearInterval(vadTimer);
-      recorder.onstop = null; try { recorder.stop(); } catch (e) {}
-      setState("idle", "أنا هنا لما تحب تتكلم، دوس الزرار الأخضر");
-    }
-  }, 120);
+    if (now - recStarted > 90000) stopRecorder();
+  }, 100);
 }
-function stopListening() {
+function stopRecorder() {
   clearInterval(vadTimer);
   if (recorder && recorder.state !== "inactive") recorder.stop();
 }
-async function sendRecording() {
+async function sendTurn() {
+  if (!inCall) return;
   const type = recorder.mimeType || "audio/webm";
   const blob = new Blob(chunks, { type });
-  if (blob.size < 2500) { setState("idle", "مسمعتش حاجة، دوس واتكلم تاني"); return; }
-  setState("thinking", "بفكر في كلامك…");
+  if (blob.size < 2500 || !heardVoice) { listen(); return; }
+  setState("thinking", "…");
   try {
     const b64 = await new Promise((res, rej) => {
       const fr = new FileReader();
       fr.onload = () => res(String(fr.result).split(",")[1]);
       fr.onerror = rej; fr.readAsDataURL(blob);
     });
-    const j = await api({ action: "turn", audio: b64, mime: type });
-    if (j.empty) { setState("idle", "مسمعتش كلام واضح، جرّب تاني"); return; }
-    playReply(j);
-  } catch (e) { setState("idle", e.message); }
+    const j = await api({ action: "turn-text", audio: b64, mime: type });
+    if (!inCall) return;
+    if (j.empty || !j.reply) { listen(); return; }
+    speakReply(j);
+  } catch (e) {
+    if (inCall) { setState("idle", e.message); setTimeout(listen, 1500); }
+  }
 }
 
-$("micBtn").onclick = async () => {
-  if (!callStarted) startCallTimer();
-  if (state === "listening") { stopListening(); return; }
-  if (state === "speaking") { player.pause(); player.currentTime = 0; }
-  if (state === "thinking") return;
-  if (!greeted) { greeted = true; await greet(); return; }
-  startListening(false);
-};
-$("stopBtn").onclick = () => {
-  player.pause(); player.currentTime = 0;
-  setState("idle", "تمام، سكت. دوس الزرار الأخضر لما تحب نكمل");
-};
-$("endBtn").onclick = () => {
-  player.pause(); clearInterval(vadTimer);
-  if (recorder && recorder.state !== "inactive") { recorder.onstop = null; try { recorder.stop(); } catch (e) {} }
-  if (stream) stream.getTracks().forEach(t => t.stop());
-  stream = null; greeted = false; callStarted = null;
-  clearInterval(timerInt); $("timer").textContent = "";
-  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
-  setState("idle", "المكالمة خلصت. أنا هنا وقت ما تحتاجني يا تيفا 🌸");
-};
-async function greet() {
-  setState("thinking", "بتصل بيك…");
-  startCallTimer();
-  try { playReply(await api({ action: "greet" })); }
-  catch (e) { setState("idle", e.message); }
-}
-function startCallTimer() {
-  if (callStarted) return;
+// barge-in: while she speaks, loud sustained voice interrupts her
+setInterval(() => {
+  if (!inCall || muted || state !== "speaking" || !analyser) { loudSince = 0; return; }
+  if (rms() > 0.11) {
+    if (!loudSince) loudSince = Date.now();
+    else if (Date.now() - loudSince > 350) { loudSince = 0; stopSpeaking(); listen(); }
+  } else loudSince = 0;
+}, 100);
+
+// ---- call control ----
+async function startCall() {
+  inCall = true; muted = false;
+  setState("connecting", "جاري الاتصال بأميليا…");
+  try { await ensureStream(); if (audioCtx.state === "suspended") await audioCtx.resume(); }
+  catch (e) { setState("idle", "محتاجة إذن الميكروفون عشان نبدأ المكالمة"); inCall = false; setState("idle"); return; }
   callStarted = Date.now();
   timerInt = setInterval(() => {
     const s = Math.floor((Date.now() - callStarted) / 1000);
-    $("timer").textContent = "مدة المكالمة " + String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+    $("timer").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
   }, 1000);
   if (navigator.wakeLock) navigator.wakeLock.request("screen").then(w => wakeLock = w).catch(() => {});
+  try {
+    const j = await api({ action: "greet-text" });
+    if (inCall) speakReply(j);
+  } catch (e) {
+    if (inCall) { setState("idle", e.message); setTimeout(listen, 1200); }
+  }
 }
+function endCall() {
+  inCall = false; stopSpeaking(); clearInterval(vadTimer); clearInterval(timerInt);
+  if (recorder && recorder.state !== "inactive") { recorder.onstop = null; try { recorder.stop(); } catch (e) {} }
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; analyser = null; callStarted = null;
+  $("timer").textContent = "";
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  setState("idle", "المكالمة خلصت. أنا هنا وقت ما تحتاجني يا تيفا 🌸");
+}
+$("callBtn").onclick = () => inCall ? endCall() : startCall();
+$("muteBtn").onclick = () => {
+  muted = !muted;
+  if (muted && state === "listening") { clearInterval(vadTimer); if (recorder) { recorder.onstop = null; try { recorder.stop(); } catch (e) {} } }
+  setState(state, muted ? "المايك مكتوم" : undefined);
+  if (!muted && inCall && state !== "speaking" && state !== "thinking") listen();
+};
+$("speakerBtn").onclick = () => {
+  if (state === "speaking") { stopSpeaking(); listen(); }
+};
 $("textSend").onclick = async () => {
   const t = $("textIn").value.trim(); if (!t) return;
-  $("textIn").value = ""; greeted = true; startCallTimer();
-  setState("thinking", "بفكر في كلامك…");
-  try { playReply(await api({ action: "text", text: t })); }
+  $("textIn").value = "";
+  if (!inCall) { inCall = true; callStarted = Date.now(); }
+  stopSpeaking(); setState("thinking", "…");
+  try { speakReply(await api({ action: "text-reply", text: t })); }
   catch (e) { setState("idle", e.message); }
 };
 $("textIn").addEventListener("keydown", e => { if (e.key === "Enter") $("textSend").click(); });
@@ -283,7 +328,7 @@ function showCall() {
   $("login").classList.add("hidden");
   $("call").classList.remove("hidden");
   $("textrow").style.display = "flex";
-  setState("idle", "دوس على الزرار الأخضر وكلمني");
+  setState("idle", "دوس اتصال وأنا هرد عليك على طول");
 }
 function logout() {
   token = ""; localStorage.removeItem("amelia_call_token");
