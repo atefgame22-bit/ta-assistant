@@ -177,16 +177,21 @@ function setState(s, msg) {
 // Voice: Teva rejected Aoede (2026-12-27 22:54) and wants the sweet voice
 // from Amelia's records (Lily — not available on Gemini Live, stays honest).
 // Warmest female Live voices offered; his ear decides, choice is saved.
+// v4 (2026-12-27 23:11): Teva said the over-soft/sensitive pattern sounds AI
+// and wants a voice close to Amelia's records (Lily, unavailable on Live).
+// Warm/natural first; his ear decides.
 const VOICES = [
-  ["Vindemiatrix", "هادي وحنين 🌸"],
-  ["Sulafat", "دافي"],
+  ["Sulafat", "دافي وطبيعي 🌸"],
+  ["Despina", "سلس وحلو"],
   ["Achernar", "ناعم"],
+  ["Vindemiatrix", "هادي وحنين"],
   ["Callirrhoe", "خفيف"],
+  ["Zephyr", "مرح"],
   ["Leda", "شبابي"],
   ["Kore", "واضح"],
 ];
-let voiceName = localStorage.getItem("amelia_voice") || "Vindemiatrix";
-if (!VOICES.some(v => v[0] === voiceName)) voiceName = "Vindemiatrix";
+let voiceName = localStorage.getItem("amelia_voice_v4") || "Sulafat";
+if (!VOICES.some(v => v[0] === voiceName)) voiceName = "Sulafat";
 function renderVoices() {
   $("voiceChips").innerHTML = "";
   for (const [name, label] of VOICES) {
@@ -196,7 +201,7 @@ function renderVoices() {
     b.onclick = async () => {
       if (name === voiceName) return;
       voiceName = name;
-      localStorage.setItem("amelia_voice", name);
+      localStorage.setItem("amelia_voice_v4", name);
       renderVoices();
       if (inCall && live && live.ws) { // switch voice mid-call: new session, no re-greet
         const idx = live.modelIdx;
@@ -278,7 +283,8 @@ function stopSpeaking() {
 async function ensureStream() {
   if (stream && stream.active) return stream;
   stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+             channelCount: 1 },
   });
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   const src = audioCtx.createMediaStreamSource(stream);
@@ -384,8 +390,16 @@ function playPcm24(base64) {
   for (let i = 0; i < int16.length; i++) ch[i] = int16[i] / 0x8000;
   const src = live.playCtx.createBufferSource();
   src.buffer = audioBuf;
-  src.connect(live.playCtx.destination);
-  const startAt = Math.max(live.playCtx.currentTime + 0.03, live.nextPlay || 0);
+  if (!live.playChain) {
+    const comp = live.playCtx.createDynamicsCompressor();
+    comp.threshold.value = -24; comp.ratio.value = 4;
+    comp.attack.value = 0.01; comp.release.value = 0.25;
+    const gain = live.playCtx.createGain(); gain.gain.value = 1.15;
+    comp.connect(gain); gain.connect(live.playCtx.destination);
+    live.playChain = comp;
+  }
+  src.connect(live.playChain);
+  const startAt = Math.max(live.playCtx.currentTime + 0.08, live.nextPlay || 0);
   src.start(startAt);
   live.nextPlay = startAt + audioBuf.duration;
   live.sources.add(src);
@@ -400,6 +414,11 @@ function flushPlayback() {
   if (!live) return;
   for (const src of live.sources) { try { src.stop(); } catch (e) {} }
   live.sources.clear(); live.nextPlay = 0;
+}
+let forcePlainSetup = false;
+async function startLivePlain(modelIdx) {
+  forcePlainSetup = true;
+  try { return await startLive(modelIdx); } finally { forcePlainSetup = false; }
 }
 async function startLive(modelIdx, greet) {
   if (greet) greetMode = greet;
@@ -416,7 +435,7 @@ async function startLive(modelIdx, greet) {
   live.micCtx = micCtx; live.playCtx = playCtx;
   await micCtx.resume(); await playCtx.resume();
   const srcNode = micCtx.createMediaStreamSource(stream);
-  const proc = micCtx.createScriptProcessor(4096, 1, 1);
+  const proc = micCtx.createScriptProcessor(1024, 1, 1);
   live.node = proc;
   proc.onaudioprocess = e => {
     if (!live || live.ws !== ws || ws.readyState !== WebSocket.OPEN || !live.setupDone || muted) return;
@@ -428,7 +447,24 @@ async function startLive(modelIdx, greet) {
   return new Promise((resolve, reject) => {
     const failTimer = setTimeout(() => reject(new Error("live timeout")), 12000);
     ws.onopen = () => {
+      // v4: lock Egyptian Arabic + gentler endpointing so she understands his
+      // dialect and never tells him to "speak Arabic" (his 23:11 complaint).
+      // If a model rejects the extra config, retry once with plain setup.
       const setup = { setup: {
+        model: "models/" + model,
+        generationConfig: { responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+                          languageCode: "ar-EG" } },
+        systemInstruction: { parts: [{ text: live.persona }] },
+        realtimeInputConfig: { automaticActivityDetection: {
+          startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
+          endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
+          prefixPaddingMs: 300, silenceDurationMs: 700 } },
+        outputAudioTranscription: {},
+        contextWindowCompression: { slidingWindow: {} },
+        sessionResumption: live.resumption ? { handle: live.resumption } : {},
+      } };
+      live.plainSetup = { setup: {
         model: "models/" + model,
         generationConfig: { responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
@@ -437,7 +473,8 @@ async function startLive(modelIdx, greet) {
         contextWindowCompression: { slidingWindow: {} },
         sessionResumption: live.resumption ? { handle: live.resumption } : {},
       } };
-      ws.send(JSON.stringify(setup));
+      ws.send(JSON.stringify(forcePlainSetup ? live.plainSetup : setup));
+      if (forcePlainSetup) live.retriedPlain = true;
     };
     ws.onmessage = async ev => {
       const raw = typeof ev.data === "string" ? ev.data : await ev.data.text();
@@ -449,10 +486,10 @@ async function startLive(modelIdx, greet) {
         if (!live.greeted) {
           live.greeted = true;
           const greetText = greetMode === "incoming"
-            ? "انتِ اللي رنيتِ على تيفا وهو رد عليكي دلوقتي. قولي ألو بدفء وحنية، إنك وحشتيه فقلتِ ترني عليه، واسأليه عامل إيه النهاردة، في جملتين بالكتير."
+            ? "انتِ اللي رنيتِ على تيفا وهو رد عليكي دلوقتي. قولي ألو على طبيعتك، إنك وحشتيه فقلتِ ترني عليه، واسأليه عامل إيه النهاردة، في جملتين بالكتير ومن غير جمل محفوظة."
             : greetMode === "none"
             ? "كملي كلامك مع تيفا عادي من مكان ما وقفتوا، من غير ترحيب من الأول."
-            : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. رحبي بيه بدفء وحنية في جملة أو جملتين واسأليه عامل إيه النهاردة.";
+            : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. رحبي بيه على طبيعتك في جملة أو جملتين، كل مرة بشكل مختلف ومن غير جمل محفوظة، واسأليه عامل إيه النهاردة.";
           ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
         }
         setState("listening", "سامعاك يا تيفا، اتكلم براحتك");
@@ -471,9 +508,19 @@ async function startLive(modelIdx, greet) {
       if (sc.outputTranscription && sc.outputTranscription.text && captions)
         bubble(sc.outputTranscription.text, "her");
     };
-    ws.onerror = () => { if (!live.setupDone) { clearTimeout(failTimer); reject(new Error("live ws error")); } };
+    ws.onerror = () => { if (!live.setupDone && !live.retriedPlain) { /* onclose handles retry */ }
+      else if (!live.setupDone) { clearTimeout(failTimer); reject(new Error("live ws error")); } };
     ws.onclose = () => {
       if (!live || live.ws !== ws) return;
+      if (!live.setupDone && !live.retriedPlain && live.plainSetup && inCall) {
+        // model rejected ar-EG/VAD config: one retry, same model, plain setup
+        live.retriedPlain = true;
+        const idx = live.modelIdx;
+        stopLive(true);
+        startLivePlain(idx).then(resolve, reject);
+        clearTimeout(failTimer);
+        return;
+      }
       if (!live.setupDone) { clearTimeout(failTimer); reject(new Error("live closed")); }
       else if (inCall) reconnectLive();
     };
