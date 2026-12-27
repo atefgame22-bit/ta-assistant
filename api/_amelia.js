@@ -32,7 +32,7 @@ async function whisper(buf, mime) {
   const ext = mime.includes("ogg") ? "ogg" : mime.includes("mp4") ? "mp4" : mime.includes("wav") ? "wav" : "webm";
   const form = new FormData();
   form.append("file", new Blob([buf], { type: mime || "audio/webm" }), "audio." + ext);
-  form.append("model", "whisper-large-v3");
+  form.append("model", "whisper-large-v3-turbo");
   form.append("language", "ar");
   const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
     method: "POST",
@@ -53,11 +53,11 @@ async function chat(history, userText) {
   }
   msgs.push({ role: "user", content: userText });
   let lastErr = "";
-  for (const model of ["openai/gpt-oss-120b", "llama-3.1-8b-instant"]) {
+  for (const model of ["llama-3.1-8b-instant", "openai/gpt-oss-120b"]) {
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-      body: JSON.stringify({ model, messages: msgs, max_tokens: 300, temperature: 0.85 }),
+      body: JSON.stringify({ model, messages: msgs, max_tokens: 220, temperature: 0.85 }),
     });
     const j = await r.json().catch(() => ({}));
     if (r.ok) {
@@ -97,6 +97,45 @@ async function tts(text) {
   return { audio: buf.toString("base64"), mime: "audio/wav" };
 }
 
+
+// ---- Gemini Live (speech-to-speech) ephemeral token ----
+// Teva rejected the transcribe-then-reply delay (2026-12-27 22:07): the call
+// now streams audio directly to Gemini Live. The real GEMINI_API_KEY never
+// leaves the server; the browser gets a single-use token that must start its
+// session within 2 minutes and dies after 30. Owner token required to mint.
+const LIVE_MODELS = ["gemini-3.8-live", "gemini-3.1-flash-live-preview", "gemini-live-1"];
+
+async function mintLiveToken() {
+  const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2]
+    .map((v) => (typeof v === "string" ? v.trim() : ""))
+    .filter(Boolean);
+  if (!keys.length) throw new Error("مفتاح Gemini مش مضبوط على السيرفر");
+  const now = Date.now();
+  const body = {
+    uses: 1,
+    expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
+    newSessionExpireTime: new Date(now + 2 * 60 * 1000).toISOString(),
+  };
+  let lastErr = "";
+  for (const key of keys) {
+    for (const ver of ["v1beta", "v1alpha"]) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/${ver}/auth_tokens`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(15000),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.name) return { token: j.name, models: LIVE_MODELS };
+        lastErr = j.error?.message || ("auth_tokens " + r.status);
+        if (![400, 401, 403, 404].includes(r.status)) break;
+      } catch (e) { lastErr = String(e.message || e); }
+    }
+  }
+  throw new Error(lastErr || "فشل إنشاء جلسة المكالمة الحية");
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
   const { token, audio, mime, text, history } = req.body || {};
@@ -104,6 +143,10 @@ export default async function handler(req, res) {
   if (!ownerAuthed(token)) return res.status(401).json({ error: "غير مصرّح" });
   try {
     let heard = "";
+    if (action === "live-token") {
+      const live = await mintLiveToken();
+      return res.json({ ok: true, ...live, persona: PERSONA });
+    }
     if (action === "tts") {
       const voice = await tts(String(text || "").slice(0, 700));
       return res.json({ ok: true, ...voice });

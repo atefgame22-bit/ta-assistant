@@ -103,7 +103,8 @@
     <button id="speakerBtn" class="side" title="إسكات أميليا">🔊</button>
   </div>
   <div class="labels"><span class="small" id="muteLabel">المايك</span><span id="callLabel">اتصال</span><span class="small">الصوت</span></div>
-  <div id="log"></div>
+  <button id="capBtn" class="side" title="الكلام المكتوب" style="width:auto;height:38px;border-radius:999px;padding:0 18px;font-size:14px;margin-top:10px">الكلام المكتوب: مقفول</button>
+  <div id="log" class="hidden"></div>
   <div id="textrow">
     <input id="textIn" placeholder="أو اكتب هنا لو مش عايز تتكلم">
     <button id="textSend">ابعت</button>
@@ -121,6 +122,12 @@ let heardVoice = false, silenceSince = 0, recStarted = 0, loudSince = 0;
 let player = new Audio();
 let playQueue = [], playing = false, speakGen = 0;
 let callStarted = null, timerInt = null, wakeLock = null;
+let fillerAudio = null;
+function playFiller() {
+  if (!fillerAudio) return;
+  const a = new Audio("data:" + (fillerAudio.mime || "audio/wav") + ";base64," + fillerAudio.audio);
+  a.play().catch(() => {});
+}
 
 function setState(s, msg) {
   state = s; document.body.dataset.state = s;
@@ -132,6 +139,12 @@ function setState(s, msg) {
   $("muteBtn").classList.toggle("off", muted);
   $("muteLabel").textContent = muted ? "مكتوم" : "المايك";
 }
+let captions = false;
+$("capBtn").onclick = () => {
+  captions = !captions;
+  $("log").classList.toggle("hidden", !captions);
+  $("capBtn").textContent = captions ? "الكلام المكتوب: مفتوح" : "الكلام المكتوب: مقفول";
+};
 function bubble(text, who) {
   const d = document.createElement("div");
   d.className = "bubble " + who; d.textContent = text;
@@ -154,7 +167,7 @@ function sentences(text) {
   const out = []; let cur = "";
   for (const p of parts) {
     cur += p;
-    if (cur.trim().length >= 25) { out.push(cur.trim()); cur = ""; }
+    if (cur.trim().length >= 12) { out.push(cur.trim()); cur = ""; }
   }
   if (cur.trim()) out.push(cur.trim());
   return out.length ? out : [text];
@@ -237,7 +250,7 @@ async function listen() {
     if (level > 0.035) { heardVoice = true; silenceSince = 0; }
     else if (heardVoice) {
       if (!silenceSince) silenceSince = now;
-      else if (now - silenceSince > 1300) stopRecorder();
+      else if (now - silenceSince > 700) stopRecorder();
     }
     if (now - recStarted > 90000) stopRecorder();
   }, 100);
@@ -252,6 +265,7 @@ async function sendTurn() {
   const blob = new Blob(chunks, { type });
   if (blob.size < 2500 || !heardVoice) { listen(); return; }
   setState("thinking", "…");
+  const fillerTimer = setTimeout(() => { if (inCall && state === "thinking" && fillerAudio) playFiller(); }, 1000);
   try {
     const b64 = await new Promise((res, rej) => {
       const fr = new FileReader();
@@ -259,15 +273,165 @@ async function sendTurn() {
       fr.onerror = rej; fr.readAsDataURL(blob);
     });
     const j = await api({ action: "turn-text", audio: b64, mime: type });
+    clearTimeout(fillerTimer);
     if (!inCall) return;
     if (j.empty || !j.reply) { listen(); return; }
     speakReply(j);
   } catch (e) {
+    clearTimeout(fillerTimer);
     if (inCall) { setState("idle", e.message); setTimeout(listen, 1500); }
   }
 }
 
-// barge-in: while she speaks, loud sustained voice interrupts her
+
+// ---- Gemini Live: true speech-to-speech, no transcription step ----
+// Teva (2026-12-27 22:07) rejected record->transcribe->reply. Mic audio now
+// streams as PCM16/16k straight to Gemini Live over WebSocket with a
+// single-use ephemeral token minted server-side; her voice streams back
+// PCM16/24k. Native VAD + barge-in. Groq pipeline below stays as fallback.
+let live = null; // { ws, micCtx, playCtx, node, nextPlay, sources:Set, modelIdx, greeted, resumption }
+
+function pcm16Base64(float32) {
+  const buf = new Int16Array(float32.length);
+  for (let i = 0; i < float32.length; i++) {
+    const v = Math.max(-1, Math.min(1, float32[i]));
+    buf[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  const bytes = new Uint8Array(buf.buffer);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function playPcm24(base64) {
+  if (!live || !live.playCtx) return;
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const int16 = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+  const audioBuf = live.playCtx.createBuffer(1, int16.length, 24000);
+  const ch = audioBuf.getChannelData(0);
+  for (let i = 0; i < int16.length; i++) ch[i] = int16[i] / 0x8000;
+  const src = live.playCtx.createBufferSource();
+  src.buffer = audioBuf;
+  src.connect(live.playCtx.destination);
+  const startAt = Math.max(live.playCtx.currentTime + 0.03, live.nextPlay || 0);
+  src.start(startAt);
+  live.nextPlay = startAt + audioBuf.duration;
+  live.sources.add(src);
+  src.onended = () => live && live.sources.delete(src);
+  if (state !== "speaking") setState("speaking", "أميليا بتتكلم…");
+  clearTimeout(live.speakEndTimer);
+  live.speakEndTimer = setTimeout(() => {
+    if (live && inCall && state === "speaking") setState("listening", "سامعاك يا تيفا، اتكلم براحتك");
+  }, Math.max(300, (live.nextPlay - live.playCtx.currentTime) * 1000 + 250));
+}
+function flushPlayback() {
+  if (!live) return;
+  for (const src of live.sources) { try { src.stop(); } catch (e) {} }
+  live.sources.clear(); live.nextPlay = 0;
+}
+async function startLive(modelIdx) {
+  const j = await api({ action: "live-token" });
+  const models = j.models && j.models.length ? j.models : ["gemini-3.8-live"];
+  const model = models[Math.min(modelIdx, models.length - 1)];
+  const ws = new WebSocket(
+    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=" +
+    encodeURIComponent(j.token));
+  live = { ws, modelIdx, models, persona: j.persona || "", nextPlay: 0, sources: new Set(),
+           greeted: false, setupDone: false, resumption: live ? live.resumption : null, speakEndTimer: null };
+  const micCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+  const playCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+  live.micCtx = micCtx; live.playCtx = playCtx;
+  await micCtx.resume(); await playCtx.resume();
+  const srcNode = micCtx.createMediaStreamSource(stream);
+  const proc = micCtx.createScriptProcessor(4096, 1, 1);
+  live.node = proc;
+  proc.onaudioprocess = e => {
+    if (!live || live.ws !== ws || ws.readyState !== WebSocket.OPEN || !live.setupDone || muted) return;
+    ws.send(JSON.stringify({ realtimeInput: { audio: {
+      data: pcm16Base64(e.inputBuffer.getChannelData(0)), mimeType: "audio/pcm;rate=16000" } } }));
+  };
+  srcNode.connect(proc); proc.connect(micCtx.destination);
+  live.srcNode = srcNode;
+  return new Promise((resolve, reject) => {
+    const failTimer = setTimeout(() => reject(new Error("live timeout")), 12000);
+    ws.onopen = () => {
+      const setup = { setup: {
+        model: "models/" + model,
+        generationConfig: { responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } } },
+        systemInstruction: { parts: [{ text: live.persona }] },
+        outputAudioTranscription: {},
+        contextWindowCompression: { slidingWindow: {} },
+        sessionResumption: live.resumption ? { handle: live.resumption } : {},
+      } };
+      ws.send(JSON.stringify(setup));
+    };
+    ws.onmessage = async ev => {
+      const raw = typeof ev.data === "string" ? ev.data : await ev.data.text();
+      let m; try { m = JSON.parse(raw); } catch (e) { return; }
+      if (m.setupComplete) {
+        live.setupDone = true;
+        clearTimeout(failTimer);
+        if (!live.greeted) {
+          live.greeted = true;
+          ws.send(JSON.stringify({ realtimeInput: { text:
+            "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. رحبي بيه بدفء في جملة أو جملتين واسأليه عامل إيه النهاردة." } }));
+        }
+        setState("listening", "سامعاك يا تيفا، اتكلم براحتك");
+        resolve(true);
+        return;
+      }
+      if (m.sessionResumptionUpdate && m.sessionResumptionUpdate.newHandle)
+        live.resumption = m.sessionResumptionUpdate.newHandle;
+      if (m.goAway) { reconnectLive(); return; }
+      const sc = m.serverContent;
+      if (!sc) return;
+      if (sc.interrupted) { flushPlayback(); setState("listening", "سامعاك يا تيفا، اتكلم براحتك"); }
+      const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
+      for (const part of parts)
+        if (part.inlineData && part.inlineData.data) playPcm24(part.inlineData.data);
+      if (sc.outputTranscription && sc.outputTranscription.text && captions)
+        bubble(sc.outputTranscription.text, "her");
+    };
+    ws.onerror = () => { if (!live.setupDone) { clearTimeout(failTimer); reject(new Error("live ws error")); } };
+    ws.onclose = () => {
+      if (!live || live.ws !== ws) return;
+      if (!live.setupDone) { clearTimeout(failTimer); reject(new Error("live closed")); }
+      else if (inCall) reconnectLive();
+    };
+  });
+}
+async function reconnectLive() {
+  if (!inCall || !live) return;
+  const idx = live.modelIdx, resumption = live.resumption;
+  stopLive(true);
+  live = { resumption };
+  try { await startLive(idx); }
+  catch (e) { if (inCall) fallbackCall(); }
+}
+function stopLive(keepResumption) {
+  if (!live) return;
+  const old = live; live = keepResumption ? { resumption: old.resumption } : null;
+  try { old.ws && old.ws.close(1000); } catch (e) {}
+  try { old.node && old.node.disconnect(); } catch (e) {}
+  try { old.srcNode && old.srcNode.disconnect(); } catch (e) {}
+  if (old.sources) for (const s of old.sources) { try { s.stop(); } catch (e) {} }
+  try { old.micCtx && old.micCtx.close(); } catch (e) {}
+  try { old.playCtx && old.playCtx.close(); } catch (e) {}
+}
+async function fallbackCall() {
+  // Groq pipeline: pre-fetch a soft backchannel so thinking never feels dead.
+  api({ action: "tts", text: "ممم، أيوه سامعاك" }).then(v => fillerAudio = v).catch(() => {});
+  for (let idx = 0; idx < 3 && inCall; idx++) {
+    try { await startLive(idx); return; }
+    catch (e) { stopLive(false); }
+  }
+  if (inCall) fallbackCall();
+}
+
+// barge-in: while she speaks (fallback pipeline), loud sustained voice interrupts her
 setInterval(() => {
   if (!inCall || muted || state !== "speaking" || !analyser) { loudSince = 0; return; }
   if (rms() > 0.11) {
@@ -288,15 +452,14 @@ async function startCall() {
     $("timer").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
   }, 1000);
   if (navigator.wakeLock) navigator.wakeLock.request("screen").then(w => wakeLock = w).catch(() => {});
-  try {
-    const j = await api({ action: "greet-text" });
-    if (inCall) speakReply(j);
-  } catch (e) {
-    if (inCall) { setState("idle", e.message); setTimeout(listen, 1200); }
+  for (let idx = 0; idx < 3 && inCall; idx++) {
+    try { await startLive(idx); return; }
+    catch (e) { stopLive(false); }
   }
+  if (inCall) fallbackCall();
 }
 function endCall() {
-  inCall = false; stopSpeaking(); clearInterval(vadTimer); clearInterval(timerInt);
+  inCall = false; stopLive(false); stopSpeaking(); clearInterval(vadTimer); clearInterval(timerInt);
   if (recorder && recorder.state !== "inactive") { recorder.onstop = null; try { recorder.stop(); } catch (e) {} }
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; analyser = null; callStarted = null;
@@ -309,15 +472,21 @@ $("muteBtn").onclick = () => {
   muted = !muted;
   if (muted && state === "listening") { clearInterval(vadTimer); if (recorder) { recorder.onstop = null; try { recorder.stop(); } catch (e) {} } }
   setState(state, muted ? "المايك مكتوم" : undefined);
+  if (live && live.ws) return;
   if (!muted && inCall && state !== "speaking" && state !== "thinking") listen();
 };
 $("speakerBtn").onclick = () => {
+  if (live && live.ws) { flushPlayback(); setState("listening", "سامعاك يا تيفا، اتكلم براحتك"); return; }
   if (state === "speaking") { stopSpeaking(); listen(); }
 };
 $("textSend").onclick = async () => {
   const t = $("textIn").value.trim(); if (!t) return;
   $("textIn").value = "";
   if (!inCall) { inCall = true; callStarted = Date.now(); }
+  if (live && live.ws && live.setupDone) {
+    live.ws.send(JSON.stringify({ realtimeInput: { text: t } }));
+    return;
+  }
   stopSpeaking(); setState("thinking", "…");
   try { speakReply(await api({ action: "text-reply", text: t })); }
   catch (e) { setState("idle", e.message); }
