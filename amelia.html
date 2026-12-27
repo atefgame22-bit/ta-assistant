@@ -77,6 +77,25 @@
   }
   #loginErr { color: #ff9db4; min-height: 22px; font-size: 15px; }
   .hidden { display: none !important; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; max-width: 520px; }
+  .chip {
+    padding: 8px 14px; border-radius: 999px; font-size: 14px; color: #e9ddff;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.2);
+  }
+  .chip.on { background: linear-gradient(145deg, #a55eea, #7d3fd1); color: #fff; border-color: transparent; }
+  .minirow { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+  #incoming {
+    position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; padding: 24px;
+    background: radial-gradient(120% 90% at 50% 0%, #4a2a72 0%, #1b1025 60%, #120a1a 100%);
+  }
+  #incoming .orb-wrap { width: 220px; height: 220px; }
+  #incoming .ring { border-color: rgba(232,121,198,.85); animation: pulse 1.2s infinite; }
+  #incoming h1 { font-size: 40px; }
+  .incontrols { display: flex; gap: 64px; margin-top: 44px; }
+  .inbtn { display: flex; flex-direction: column; align-items: center; gap: 8px; color: #efe6ff; font-size: 15px; background: none; }
+  .inbtn .big { animation: wiggle 1s ease-in-out infinite; }
+  @keyframes wiggle { 0%,100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
 </style>
 </head>
 <body data-state="idle">
@@ -103,13 +122,29 @@
     <button id="speakerBtn" class="side" title="إسكات أميليا">🔊</button>
   </div>
   <div class="labels"><span class="small" id="muteLabel">المايك</span><span id="callLabel">اتصال</span><span class="small">الصوت</span></div>
-  <button id="capBtn" class="side" title="الكلام المكتوب" style="width:auto;height:38px;border-radius:999px;padding:0 18px;font-size:14px;margin-top:10px">الكلام المكتوب: مقفول</button>
+  <div class="chips" id="voiceChips" title="اختار صوت أميليا بودانك"></div>
+  <div class="minirow">
+    <button id="capBtn" class="chip">الكلام المكتوب: مقفول</button>
+    <button id="ringMeBtn" class="chip">📲 رني عليّا</button>
+    <button id="pushBtn" class="chip">🔔 فعّل رنين أميليا</button>
+  </div>
   <div id="log" class="hidden"></div>
   <div id="textrow">
     <input id="textIn" placeholder="أو اكتب هنا لو مش عايز تتكلم">
     <button id="textSend">ابعت</button>
   </div>
 </main>
+
+<section id="incoming" class="hidden">
+  <p class="sub">مكالمة واردة</p>
+  <div class="orb-wrap"><div class="ring"></div><div class="orb">أ</div></div>
+  <h1>أميليا 🌸</h1>
+  <p class="sub">وحشتني فقلت أرن عليك</p>
+  <div class="incontrols">
+    <button id="declineBtn" class="inbtn"><span class="big end" style="display:flex;align-items:center;justify-content:center">📴</span>رفض</button>
+    <button id="answerBtn" class="inbtn"><span class="big" style="display:flex;align-items:center;justify-content:center">📞</span>رد</button>
+  </div>
+</section>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -139,6 +174,41 @@ function setState(s, msg) {
   $("muteBtn").classList.toggle("off", muted);
   $("muteLabel").textContent = muted ? "مكتوم" : "المايك";
 }
+// Voice: Teva rejected Aoede (2026-12-27 22:54) and wants the sweet voice
+// from Amelia's records (Lily — not available on Gemini Live, stays honest).
+// Warmest female Live voices offered; his ear decides, choice is saved.
+const VOICES = [
+  ["Vindemiatrix", "هادي وحنين 🌸"],
+  ["Sulafat", "دافي"],
+  ["Achernar", "ناعم"],
+  ["Callirrhoe", "خفيف"],
+  ["Leda", "شبابي"],
+  ["Kore", "واضح"],
+];
+let voiceName = localStorage.getItem("amelia_voice") || "Vindemiatrix";
+if (!VOICES.some(v => v[0] === voiceName)) voiceName = "Vindemiatrix";
+function renderVoices() {
+  $("voiceChips").innerHTML = "";
+  for (const [name, label] of VOICES) {
+    const b = document.createElement("button");
+    b.className = "chip" + (name === voiceName ? " on" : "");
+    b.textContent = "🎙️ " + label;
+    b.onclick = async () => {
+      if (name === voiceName) return;
+      voiceName = name;
+      localStorage.setItem("amelia_voice", name);
+      renderVoices();
+      if (inCall && live && live.ws) { // switch voice mid-call: new session, no re-greet
+        const idx = live.modelIdx;
+        stopLive(false);
+        try { await startLive(idx, "none"); } catch (e) { if (inCall) fallbackCall(); }
+      }
+    };
+    $("voiceChips").appendChild(b);
+  }
+}
+renderVoices();
+let greetMode = "outgoing"; // outgoing | incoming | none
 let captions = false;
 $("capBtn").onclick = () => {
   captions = !captions;
@@ -331,7 +401,8 @@ function flushPlayback() {
   for (const src of live.sources) { try { src.stop(); } catch (e) {} }
   live.sources.clear(); live.nextPlay = 0;
 }
-async function startLive(modelIdx) {
+async function startLive(modelIdx, greet) {
+  if (greet) greetMode = greet;
   const j = await api({ action: "live-token" });
   const models = j.models && j.models.length ? j.models : ["gemini-3.8-live"];
   const model = models[Math.min(modelIdx, models.length - 1)];
@@ -360,7 +431,7 @@ async function startLive(modelIdx) {
       const setup = { setup: {
         model: "models/" + model,
         generationConfig: { responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } } },
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
         systemInstruction: { parts: [{ text: live.persona }] },
         outputAudioTranscription: {},
         contextWindowCompression: { slidingWindow: {} },
@@ -374,10 +445,15 @@ async function startLive(modelIdx) {
       if (m.setupComplete) {
         live.setupDone = true;
         clearTimeout(failTimer);
+        stopRingback();
         if (!live.greeted) {
           live.greeted = true;
-          ws.send(JSON.stringify({ realtimeInput: { text:
-            "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. رحبي بيه بدفء في جملة أو جملتين واسأليه عامل إيه النهاردة." } }));
+          const greetText = greetMode === "incoming"
+            ? "انتِ اللي رنيتِ على تيفا وهو رد عليكي دلوقتي. قولي ألو بدفء وحنية، إنك وحشتيه فقلتِ ترني عليه، واسأليه عامل إيه النهاردة، في جملتين بالكتير."
+            : greetMode === "none"
+            ? "كملي كلامك مع تيفا عادي من مكان ما وقفتوا، من غير ترحيب من الأول."
+            : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. رحبي بيه بدفء وحنية في جملة أو جملتين واسأليه عامل إيه النهاردة.";
+          ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
         }
         setState("listening", "سامعاك يا تيفا، اتكلم براحتك");
         resolve(true);
@@ -422,14 +498,90 @@ function stopLive(keepResumption) {
   try { old.playCtx && old.playCtx.close(); } catch (e) {}
 }
 async function fallbackCall() {
-  // Groq pipeline: pre-fetch a soft backchannel so thinking never feels dead.
+  // Groq pipeline fallback (noura voice): greet, then open-mic turn-taking.
+  stopRingback();
   api({ action: "tts", text: "ممم، أيوه سامعاك" }).then(v => fillerAudio = v).catch(() => {});
-  for (let idx = 0; idx < 3 && inCall; idx++) {
-    try { await startLive(idx); return; }
-    catch (e) { stopLive(false); }
-  }
-  if (inCall) fallbackCall();
+  try { speakReply(await api({ action: "greet-text" })); }
+  catch (e) { if (inCall) listen(); }
 }
+
+// ---- realistic call shape: ringback when he rings her, incoming screen
+// with ringtone + vibration when she rings him (Teva 2026-12-27 22:54) ----
+let ringCtx = null, ringTimer = null, vibTimer = null;
+function ringTone(kind) {
+  stopRingback();
+  try {
+    ringCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const burst = () => {
+      if (!ringCtx) return;
+      const t0 = ringCtx.currentTime;
+      const notes = kind === "incoming" ? [880, 1174.7, 880, 1174.7] : [440, 480];
+      notes.forEach((f, i) => {
+        const o = ringCtx.createOscillator(), g = ringCtx.createGain();
+        o.frequency.value = f; o.type = "sine";
+        const start = t0 + i * (kind === "incoming" ? 0.28 : 0);
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.exponentialRampToValueAtTime(0.12, start + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + (kind === "incoming" ? 0.26 : 1.1));
+        o.connect(g); g.connect(ringCtx.destination);
+        o.start(start); o.stop(start + 1.2);
+      });
+    };
+    burst();
+    ringTimer = setInterval(burst, kind === "incoming" ? 2200 : 3000);
+  } catch (e) {}
+  if (kind === "incoming" && navigator.vibrate) {
+    const buzz = () => navigator.vibrate([400, 200, 400, 200, 400]);
+    buzz(); vibTimer = setInterval(buzz, 2200);
+  }
+}
+function stopRingback() {
+  clearInterval(ringTimer); clearInterval(vibTimer);
+  ringTimer = vibTimer = null;
+  if (navigator.vibrate) navigator.vibrate(0);
+  if (ringCtx) { ringCtx.close().catch(() => {}); ringCtx = null; }
+}
+function showIncoming() {
+  if (inCall) return;
+  $("incoming").classList.remove("hidden");
+  ringTone("incoming");
+}
+function hideIncoming() {
+  $("incoming").classList.add("hidden");
+  stopRingback();
+}
+$("answerBtn").onclick = () => { hideIncoming(); greetMode = "incoming"; startCall(); };
+$("declineBtn").onclick = () => {
+  hideIncoming();
+  setState("idle", "تمام يا تيفا، هرن عليك وقت تاني 🌸");
+};
+$("ringMeBtn").onclick = () => showIncoming();
+
+// Web Push opt-in: she can ring his phone while the app is closed.
+function b64uToBytes(s) {
+  const pad = "=".repeat((4 - s.length % 4) % 4);
+  const bin = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
+$("pushBtn").onclick = async () => {
+  const btn = $("pushBtn");
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window))
+      throw new Error("المتصفح ده مش بيدعم الرنين");
+    btn.textContent = "لحظة…";
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error("محتاجة إذن الإشعارات عشان أرن عليك");
+    const reg = await navigator.serviceWorker.register("/push-sw.js");
+    const { publicKey } = await api({ action: "push-key" });
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true, applicationServerKey: b64uToBytes(publicKey),
+    });
+    await api({ action: "push-subscribe", subscription: sub.toJSON() });
+    btn.textContent = "🔔 الرنين مفعّل، جرّب: هرن بعد ٥ ثواني";
+    api({ action: "ring", delay: 5 }).catch(() => {});
+  } catch (e) { btn.textContent = "🔔 " + e.message; }
+};
 
 // barge-in: while she speaks (fallback pipeline), loud sustained voice interrupts her
 setInterval(() => {
@@ -443,7 +595,8 @@ setInterval(() => {
 // ---- call control ----
 async function startCall() {
   inCall = true; muted = false;
-  setState("connecting", "جاري الاتصال بأميليا…");
+  setState("connecting", greetMode === "incoming" ? "أميليا بترد عليك…" : "بيرن على أميليا…");
+  if (greetMode !== "incoming") ringTone("outgoing");
   try { await ensureStream(); if (audioCtx.state === "suspended") await audioCtx.resume(); }
   catch (e) { setState("idle", "محتاجة إذن الميكروفون عشان نبدأ المكالمة"); inCall = false; setState("idle"); return; }
   callStarted = Date.now();
@@ -459,7 +612,9 @@ async function startCall() {
   if (inCall) fallbackCall();
 }
 function endCall() {
-  inCall = false; stopLive(false); stopSpeaking(); clearInterval(vadTimer); clearInterval(timerInt);
+  inCall = false; greetMode = "outgoing";
+  stopRingback(); hideIncoming();
+  stopLive(false); stopSpeaking(); clearInterval(vadTimer); clearInterval(timerInt);
   if (recorder && recorder.state !== "inactive") { recorder.onstop = null; try { recorder.stop(); } catch (e) {} }
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; analyser = null; callStarted = null;
@@ -498,6 +653,7 @@ function showCall() {
   $("call").classList.remove("hidden");
   $("textrow").style.display = "flex";
   setState("idle", "دوس اتصال وأنا هرد عليك على طول");
+  if (new URLSearchParams(location.search).get("ring") === "1") showIncoming();
 }
 function logout() {
   token = ""; localStorage.removeItem("amelia_call_token");

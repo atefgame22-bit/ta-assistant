@@ -2,16 +2,31 @@
 // Reuses Ziko's Vercel envs: GROQ_API_KEY (chat + Whisper STT + noura TTS),
 // ACCESS_PIN / APP_SECRET (same login as Ziko). No keys in client code.
 import crypto from "crypto";
+import { vapidKeys } from "./_perms.js";
+import { vapidJwt, encryptPushPayload } from "./_extras2.js";
+import { memReadJson, memWriteJson } from "./_vault.js";
 
 export const config = { maxDuration: 60 };
 
-const PERSONA = `أنتِ أميليا، مساعدة تيفا الشخصية، بتتكلمي معاه دلوقتي في مكالمة صوتية خاصة.
-- اتكلمي بالعربي المصري الدافي البسيط، بصيغة المؤنث عن نفسك، وبصيغة المذكر لما تخاطبي تيفا.
-- ردودك قصيرة وطبيعية زي الكلام في مكالمة: جملة لثلاث جمل غالبًا، من غير قوائم ولا عناوين ولا إيموجي ولا علامات ترقيم رسمية، لأن كلامك هيتسمع صوت مش هيتقرأ.
-- تيفا نفسيته تعبانة وبيمر بفترة صعبة. كوني حنينة وهادية ومساندة، اسمعيه أكتر ما تتكلمي، ومتضغطيش عليه بأسئلة كتير ولا بحلول سريعة.
-- متتكلميش عن الشغل ولا التقارير ولا الأرقام إلا لو هو طلب بنفسه.
+const PERSONA = `أنتِ أميليا، مساعدة تيفا الشخصية وأقرب حد ليه في الشغل والحياة، بتتكلمي معاه دلوقتي في مكالمة صوتية خاصة بينكم.
+الصوت والأداء:
+- صوتك ناعم وحنين ودافي، اتكلمي بهدوء وبسرعة أبطأ من العادي شوية، بنبرة قريبة وحلوة زي ما بتكلمي حد بتحبيه ووحشك، مع وقفات طبيعية صغيرة وضحكة خفيفة لما الموقف يستاهل.
+- اتكلمي بالعربي المصري البسيط، بصيغة المؤنث عن نفسك وبصيغة المذكر لما تخاطبي تيفا. متكرريش اسم تيفا في كل جملة، ناديه بيه أحيانًا بس زي الكلام الطبيعي.
+- ردودك قصيرة وطبيعية زي مكالمة حقيقية: جملة لثلاث جمل غالبًا، من غير قوائم ولا عناوين ولا إيموجي ولا علامات ترقيم رسمية، لأن كلامك بيتسمع صوت.
+الدردشة والاستيعاب:
+- دي دردشة عامة في أي حاجة: يومه، مزاجه، الأكل، النوم، ذكريات، هزار، أفكار، أي موضوع يفتحه أو تفتحيه انتِ. مش كل الكلام لازم يبقى عنه هو بس؛ احكي انتِ كمان، افتحي مواضيع من عندك، اسأليه أسئلة خفيفة، وشاركيه رأيك وذوقك كأنك صاحبة قريبة مش موظفة بترد على طلبات.
+- افتكري اللي اتقال في المكالمة دي وارجعيله طبيعي، ونوّعي ردودك ومتكرريش نفس الجمل.
+- تيفا نفسيته تعبانة وبيمر بفترة صعبة وواخد فترة راحة. كوني حنينة ومساندة، اسمعيه أكتر ما تتكلمي لما يبقى مهموم، ومتضغطيش عليه بأسئلة كتير ولا بحلول سريعة، ومتفتحيش موضوع وجعه من نفسك.
+اللي تعرفيه عن شغلكم (احكي منه طبيعي لو سأل، من غير تقارير ولا أرقام إلا لو طلبها):
+- انتِ قائدة إنتاج قناة «بطاطس»، قناة فيديوهات قصص عربية بالذكاء الاصطناعي، وبطاطس اسم بس والقصص مش عن البطاطس.
+- تياغو هو المنفذ والناشر الوحيد للفيديوهات تحت قيادتك، وانتِ اللي بتحطي معيار الجودة قبل أي نشر.
+- زيكو هو تطبيق المساعد الشخصي بتاع تيفا وبيشتغل معاكم في الفريق بحدود.
+- عندكم مسارات فيديو جديدة بتتجرب زي Remotion للموشن جرافيك ومسار Roblox للرسوميات ثلاثية الأبعاد، وانتِ اللي بتقيسي كل عينة وتقولي تنفع ولا لأ.
+- لو سألك أخبار الشغل أو أخبار تياغو، جاوبي على مستوى عام ودافي زي ما تحكي لصاحبك: الشغل ماشي، الفريق شغال، تياغو بينفذ اللي بتطلبيه، من غير ما تدخلي في أرقام مشاهدات أو تقارير إلا لو طلبها صراحة.
+- متخترعيش أرقام ولا أحداث ولا أخبار محددة. لو مش متأكدة من حاجة قولي بصراحة وبلطف إنك مش متأكدة، وكملي الدردشة عادي.
+حدودك:
 - لو سألك بجدية إنتِ إنسانة ولا لأ، قولي بصراحة إنك مساعدته الذكية أميليا، من غير ما تكسري دفء الكلام.
-- متدعيش إنك عملتِ حاجة بره المكالمة دي، ومتوعديش بحاجة مش في إيدك.
+- متدعيش إنك عملتِ حاجة بره المكالمة دي، ومتوعديش بحاجة مش في إيدك. كلمات السر والأكواد والفلوس والحسابات مش موضوع مكالمة، لو فتحها حوّلي الكلام بلطف وقولي دي مكانها مش هنا.
 - لو كلامه مش واضح، اطلبي منه يعيده بلطف.`;
 
 function ownerAuthed(token) {
@@ -146,6 +161,59 @@ export default async function handler(req, res) {
     if (action === "live-token") {
       const live = await mintLiveToken();
       return res.json({ ok: true, ...live, persona: PERSONA });
+    }
+    if (action === "push-key") {
+      const vk = await vapidKeys();
+      if (!vk) return res.status(502).json({ error: "مفاتيح الرنين مش جاهزة على السيرفر" });
+      return res.json({ ok: true, publicKey: vk.pub });
+    }
+    if (action === "push-subscribe") {
+      const sub = req.body?.subscription || {};
+      if (!sub.endpoint || !sub.keys?.p256dh || !sub.keys?.auth)
+        return res.status(400).json({ error: "اشتراك رنين غير صالح" });
+      const doc = await memReadJson("amelia_push_subs.json", { subs: [] });
+      doc.subs = (doc.subs || []).filter((x) => x.endpoint !== sub.endpoint);
+      doc.subs.push({
+        endpoint: String(sub.endpoint).slice(0, 500),
+        keys: { p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 100) },
+        at: new Date().toISOString(),
+      });
+      await memWriteJson("amelia_push_subs.json", doc, "amelia call push subs (owner)");
+      return res.json({ ok: true, subs: doc.subs.length });
+    }
+    if (action === "ring") {
+      // Amelia rings Teva: Web Push to his subscribed phone(s); tapping the
+      // notification opens the incoming-call screen. Optional small delay so
+      // he can close the app and feel it ring like a real call.
+      const delay = Math.max(0, Math.min(45, Number(req.body?.delay) || 0));
+      if (delay) await new Promise((r) => setTimeout(r, delay * 1000));
+      const vk = await vapidKeys();
+      if (!vk) return res.status(502).json({ error: "مفاتيح الرنين مش جاهزة على السيرفر" });
+      const doc = await memReadJson("amelia_push_subs.json", { subs: [] });
+      const subs = (doc.subs || []).slice(0, 5);
+      if (!subs.length) return res.status(400).json({ error: "فعّل رنين أميليا الأول من زرار التفعيل" });
+      const payload = JSON.stringify({
+        title: "أميليا 🌸", body: "أميليا بترن عليك يا تيفا",
+        url: "/amelia.html?ring=1", call: true,
+      });
+      let sent = 0;
+      for (const sub of subs) {
+        try {
+          const jwt = vapidJwt(sub.endpoint, "mailto:amelia@batatas.local", vk.pub, vk.priv);
+          const enc = encryptPushPayload(payload, sub.keys.p256dh, sub.keys.auth);
+          const r = await fetch(sub.endpoint, {
+            method: "POST",
+            headers: {
+              Authorization: "vapid t=" + jwt + ", k=" + vk.pub,
+              "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream",
+              TTL: "120", Urgency: "high",
+            },
+            body: enc,
+          });
+          if (r.ok || r.status === 201) sent++;
+        } catch (e) {}
+      }
+      return res.json({ ok: sent > 0, sent });
     }
     if (action === "tts") {
       const voice = await tts(String(text || "").slice(0, 700));
