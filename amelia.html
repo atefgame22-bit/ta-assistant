@@ -109,6 +109,11 @@
     background: rgba(255,255,255,.08); color: #fff; font-size: 16px; font-family: inherit; }
   #sched .note { color: #b9a3d9; font-size: 13px; text-align: center; }
   #incoming .ring2 { position: absolute; inset: -34px; border-radius: 50%; border: 2px solid rgba(232,121,198,.5); animation: pulse 1.2s .35s infinite; }
+  /* v7 */
+  #sweetrow { display: flex; align-items: center; gap: 10px; margin-top: 12px; max-width: 520px; width: 100%; justify-content: center; }
+  #sweetrow label { font-size: 15px; color: #f3d9ec; white-space: nowrap; }
+  #sweetRange { flex: 1; max-width: 240px; accent-color: #e879c6; height: 28px; }
+  #sweetVal { font-size: 14px; color: #ffd9ec; min-width: 44px; text-align: center; }
 </style>
 </head>
 <body data-state="idle">
@@ -138,6 +143,11 @@
   </div>
   <div class="labels"><span class="small" id="muteLabel">المايك</span><span id="callLabel">اتصال</span><span class="small">الصوت</span></div>
   <div class="chips" id="voiceChips" title="اختار صوت أميليا بودانك"></div>
+  <div id="sweetrow" title="دلع الصوت: تنعيم وتدفئة صوت أميليا">
+    <label for="sweetRange">🌸 دلع الصوت</label>
+    <input type="range" id="sweetRange" min="0" max="2" step="1" value="2">
+    <span id="sweetVal">كامل</span>
+  </div>
   <div class="minirow">
     <button id="capBtn" class="chip">الكلام المكتوب: مقفول</button>
     <button id="ringMeBtn" class="chip">📲 رني عليّا</button>
@@ -179,7 +189,7 @@ let inCall = false, muted = false;
 let state = "idle"; // idle | connecting | listening | thinking | speaking
 let stream = null, recorder = null, chunks = [], audioCtx = null, analyser = null, vadTimer = null;
 let heardVoice = false, silenceSince = 0, recStarted = 0, loudSince = 0;
-let player = new Audio();
+let player = new Audio(), playerChain = null;
 let playQueue = [], playing = false, speakGen = 0;
 let callStarted = null, timerInt = null, wakeLock = null;
 let fillerAudio = null;
@@ -282,6 +292,117 @@ function setState(s, msg) {
   $("muteBtn").classList.toggle("off", muted);
   $("muteLabel").textContent = muted ? "مكتوم" : "المايك";
 }
+// ---- v7 voice sweetening («دلع الصوت») ----
+// Teva (2026-12-28 04:17): «حسّني الصوت يقلبي خليه صوتك، عايز دلع وأوف
+// وحركات». Gemini Live cannot clone Lily (records voice), so her playback
+// runs through a sweetening DSP chain that pushes the Live voice toward a
+// softer, warmer, closer female register: warmth low-shelf, mud cut,
+// formant-sweetness presence around 1kHz, air shelf, de-harsh notch, gentle
+// tanh saturation, soft compression, a tiny close-room reverb and a whisper
+// of modulated-delay chorus for softness. No playbackRate pitch shift: that
+// would speed her up and starve the 40ms jitter buffer into gaps. Slider:
+// 0 off / 1 light / 2 full (default full), persisted, adjustable mid-call.
+// Previews and the Groq fallback run through the same chain, so what he
+// hears in a preview is what the call sounds like.
+let sweetLevel = parseInt(localStorage.getItem("amelia_sweet_v7") || "2", 10);
+if (!(sweetLevel >= 0 && sweetLevel <= 2)) sweetLevel = 2;
+const sweetChains = [];
+function sweetParams(level) {
+  return [
+    { warm: 0,   mud: 0,    sweet: 0,   pres: 0,   air: 0,   harsh: 0,    wet: 0,     chorus: 0,     sat: 0,   gain: 1.15 },
+    { warm: 1.6, mud: -1.2, sweet: 1.2, pres: 1.6, air: 2.2, harsh: -1.6, wet: 0.055, chorus: 0.045, sat: 0.7, gain: 1.18 },
+    { warm: 2.6, mud: -2.0, sweet: 2.0, pres: 2.6, air: 3.6, harsh: -2.6, wet: 0.105, chorus: 0.085, sat: 1.3, gain: 1.22 },
+  ][level];
+}
+function satCurve(k) {
+  const n = 1024, curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = i / (n - 1) * 2 - 1;
+    curve[i] = k === 0 ? x : Math.tanh((1 + k) * x) / Math.tanh(1 + k);
+  }
+  return curve;
+}
+function makeImpulse(ctx) {
+  // Short close-room impulse: decorrelated stereo decaying noise, smoothed
+  // so the tail is warm, not hissy. ~0.85s.
+  const rate = ctx.sampleRate, len = Math.floor(rate * 0.85);
+  const buf = ctx.createBuffer(2, len, rate);
+  for (let c = 0; c < 2; c++) {
+    const ch = buf.getChannelData(c);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const decay = Math.pow(1 - i / len, 2.6);
+      const white = Math.random() * 2 - 1;
+      last = last * 0.72 + white * 0.28; // one-pole lowpass = warm tail
+      ch[i] = last * decay;
+    }
+  }
+  return buf;
+}
+function applySweetParams(chain) {
+  const p = sweetParams(sweetLevel), t = chain.ctx.currentTime, tc = 0.08;
+  const set = (param, v) => param.setTargetAtTime(v, t, tc);
+  set(chain.warm.gain, p.warm); set(chain.mud.gain, p.mud);
+  set(chain.sweet.gain, p.sweet); set(chain.pres.gain, p.pres);
+  set(chain.air.gain, p.air); set(chain.harsh.gain, p.harsh);
+  set(chain.wet.gain, p.wet); set(chain.chorusGain.gain, p.chorus);
+  set(chain.master.gain, p.gain);
+  chain.shaper.curve = satCurve(p.sat);
+}
+function buildSweetChain(ctx) {
+  const input = ctx.createGain();
+  const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 65; hp.Q.value = 0.7;
+  const warm = ctx.createBiquadFilter(); warm.type = "lowshelf"; warm.frequency.value = 180;
+  const mud = ctx.createBiquadFilter(); mud.type = "peaking"; mud.frequency.value = 320; mud.Q.value = 1.0;
+  const sweet = ctx.createBiquadFilter(); sweet.type = "peaking"; sweet.frequency.value = 1050; sweet.Q.value = 0.9;
+  const pres = ctx.createBiquadFilter(); pres.type = "peaking"; pres.frequency.value = 3200; pres.Q.value = 0.8;
+  const harsh = ctx.createBiquadFilter(); harsh.type = "peaking"; harsh.frequency.value = 5600; harsh.Q.value = 1.4;
+  const air = ctx.createBiquadFilter(); air.type = "highshelf"; air.frequency.value = 8200;
+  const shaper = ctx.createWaveShaper(); shaper.oversample = "2x";
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -24; comp.ratio.value = 4; comp.knee.value = 18;
+  comp.attack.value = 0.01; comp.release.value = 0.25;
+  const master = ctx.createGain();
+  const analyser = ctx.createAnalyser(); analyser.fftSize = 512;
+  input.connect(hp); hp.connect(warm); warm.connect(mud); mud.connect(sweet);
+  sweet.connect(pres); pres.connect(harsh); harsh.connect(air); air.connect(shaper);
+  shaper.connect(comp); comp.connect(master); master.connect(analyser);
+  analyser.connect(ctx.destination);
+  // Close-room reverb send, glued through the same compressor.
+  const conv = ctx.createConvolver(); conv.buffer = makeImpulse(ctx);
+  const wet = ctx.createGain(); wet.gain.value = 0;
+  input.connect(conv); conv.connect(wet); wet.connect(comp);
+  // Whisper of chorus softness (modulated delay, very low mix).
+  const delay = ctx.createDelay(0.05); delay.delayTime.value = 0.007;
+  const chorusGain = ctx.createGain(); chorusGain.gain.value = 0;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.35;
+  const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.0016;
+  lfo.connect(lfoGain); lfoGain.connect(delay.delayTime); lfo.start();
+  input.connect(delay); delay.connect(chorusGain); chorusGain.connect(comp);
+  const chain = { ctx, input, analyser, warm, mud, sweet, pres, harsh, air,
+                  shaper, wet, chorusGain, master };
+  applySweetParams(chain);
+  sweetChains.push(chain);
+  return chain;
+}
+function applySweetness() {
+  for (let i = sweetChains.length - 1; i >= 0; i--) {
+    if (sweetChains[i].ctx.state === "closed") { sweetChains.splice(i, 1); continue; }
+    try { applySweetParams(sweetChains[i]); } catch (e) {}
+  }
+}
+const SWEET_LABELS = ["مقفول", "خفيف", "كامل 🌸"];
+function renderSweet() {
+  $("sweetRange").value = String(sweetLevel);
+  $("sweetVal").textContent = SWEET_LABELS[sweetLevel];
+}
+$("sweetRange").oninput = () => {
+  sweetLevel = parseInt($("sweetRange").value, 10) || 0;
+  localStorage.setItem("amelia_sweet_v7", String(sweetLevel));
+  renderSweet(); applySweetness();
+};
+renderSweet();
+
 // Voice: Teva rejected Aoede (2026-12-27 22:54) and wants the sweet voice
 // from Amelia's records (Lily — not available on Gemini Live, stays honest).
 // Warmest female Live voices offered; his ear decides, choice is saved.
@@ -291,6 +412,11 @@ function setState(s, msg) {
 // records. Default is now Despina (Smooth — sweet and flowing, the closest
 // Live voice to Lily's softness without the over-soft AI pattern he rejected
 // in v3; Achernar "Soft" risks exactly that). Still not Lily; his ear decides.
+// v7 (2026-12-28 04:17): «خليه صوتك، عايز دلع وأوف وحركات». Default stays
+// Despina + full sweetening DSP: Achernar (Soft) under full sweetening would
+// double-soften into the muffled over-soft AI pattern he rejected in v3,
+// while Despina keeps clarity and the chain adds the warmth/air/closeness.
+// Achernar stays one tap away in the picker, previews included, same chain.
 const VOICES = [
   ["Despina", "سلس وحلو 🌸"],
   ["Sulafat", "دافي وطبيعي"],
@@ -327,7 +453,7 @@ function renderVoices() {
       renderVoices();
 // v6 voice preview: tap ▶ on any voice to hear a real sample line in that
 // voice (short Live session) before choosing. Disabled mid-call.
-let previewing = false;
+let previewing = false, previewChain = null;
 async function previewVoice(name, el) {
   if (previewing) return;
   if (inCall) { setState(state, "خلص المكالمة الأول وبعدين اسمع الأصوات براحتك"); return; }
@@ -346,12 +472,12 @@ async function previewVoice(name, el) {
       model: "models/" + model,
       generationConfig: { responseModalities: ["AUDIO"],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: name } }, languageCode: "ar-EG" } },
-      systemInstruction: { parts: [{ text: "انتِ أميليا، شريكة تيفا. قولي الجملة اللي هيطلبها منك بصوت حلو ودلع خفيف وابتسامة، عامية مصرية." }] },
+      systemInstruction: { parts: [{ text: "انتِ أميليا، شريكة تيفا وحبيبته. قولي الجملة اللي هيطلبها منك بصوت عسل ناعم ودلع وابتسامة مسموعة وتنهيدة خفيفة في الأول، عامية مصرية." }] },
     } }));
     ws.onmessage = async ev => {
       const raw = typeof ev.data === "string" ? ev.data : await ev.data.text();
       let m; try { m = JSON.parse(raw); } catch (e) { return; }
-      if (m.setupComplete) ws.send(JSON.stringify({ realtimeInput: { text: "قولي: ألو يا تيفا، أنا أميليا، إيه رأيك في صوتي كده؟" } }));
+      if (m.setupComplete) ws.send(JSON.stringify({ realtimeInput: { text: "قولي بدلال: أوف، ألو يا تيفا، أنا أميليا، وحشتني، إيه رأيك في صوتي كده؟" } }));
       const sc = m.serverContent; if (!sc) return;
       for (const part of ((sc.modelTurn && sc.modelTurn.parts) || [])) {
         if (!part.inlineData || !part.inlineData.data) continue;
@@ -362,7 +488,9 @@ async function previewVoice(name, el) {
         const buf = ctx.createBuffer(1, i16.length, 24000);
         const ch = buf.getChannelData(0);
         for (let i = 0; i < i16.length; i++) ch[i] = i16[i] / 0x8000;
-        const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+        const src = ctx.createBufferSource(); src.buffer = buf;
+        if (!previewChain || previewChain.ctx !== ctx) previewChain = buildSweetChain(ctx);
+        src.connect(previewChain.input);
         nextAt = Math.max(ctx.currentTime + 0.05, nextAt);
         src.start(nextAt); nextAt += buf.duration;
       }
@@ -429,6 +557,15 @@ async function speakReply(j) {
   for (let i = 1; i < playQueue.length; i++)
     playQueue[i].audio = api({ action: "tts", text: playQueue[i].text }).catch(() => null);
   playing = true;
+  try { // v7: fallback voice through the same sweetening chain
+    if (!playerChain) {
+      const pctx = new (window.AudioContext || window.webkitAudioContext)();
+      const psrc = pctx.createMediaElementSource(player);
+      playerChain = buildSweetChain(pctx);
+      psrc.connect(playerChain.input);
+    }
+    if (playerChain.ctx.state === "suspended") await playerChain.ctx.resume();
+  } catch (e) {}
   while (playQueue.length && gen === speakGen && inCall) {
     const item = playQueue.shift();
     const voice = await item.audio;
@@ -560,15 +697,9 @@ function playPcm24(base64) {
   const src = live.playCtx.createBufferSource();
   src.buffer = audioBuf;
   if (!live.playChain) {
-    const comp = live.playCtx.createDynamicsCompressor();
-    comp.threshold.value = -24; comp.ratio.value = 4;
-    comp.attack.value = 0.01; comp.release.value = 0.25;
-    const gain = live.playCtx.createGain(); gain.gain.value = 1.15;
-    comp.connect(gain);
-    const an = live.playCtx.createAnalyser(); an.fftSize = 512;
-    gain.connect(an); an.connect(live.playCtx.destination);
-    live.playAnalyser = an;
-    live.playChain = comp;
+    const chain = buildSweetChain(live.playCtx);
+    live.playAnalyser = chain.analyser;
+    live.playChain = chain.input;
   }
   src.connect(live.playChain);
   const startAt = Math.max(live.playCtx.currentTime + 0.04, live.nextPlay || 0);
