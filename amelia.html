@@ -164,6 +164,45 @@ function playFiller() {
   a.play().catch(() => {});
 }
 
+// ---- memory (v5, Teva 2026-12-28 04:09: "لو وقفت ثانية ورجعت تبقي فاكرة
+// كنت بتكلم معاكي في إيه، مش ناسية") ----
+// Turns persist on his phone only (localStorage, owner login unchanged).
+// Live input/output transcriptions are captured per turn; on every new
+// session a compact recap of recent turns is injected into the setup so she
+// continues the thread across reconnects and new calls. Cap: last 60 turns,
+// nothing older than 7 days. The session-resumption handle is persisted too
+// and reused on in-call reconnects.
+const MEM_KEY = "amelia_memory_v5", RESUME_KEY = "amelia_resumption_v5";
+function loadMemory() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(MEM_KEY) || "[]");
+    const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+    return (Array.isArray(arr) ? arr : []).filter(t => t && t.text && t.at > cutoff).slice(-60);
+  } catch (e) { return []; }
+}
+let memory = loadMemory();
+function remember(role, text) {
+  text = String(text || "").replace(/\s+/g, " ").trim().slice(0, 600);
+  if (text.length < 2) return;
+  const last = memory[memory.length - 1];
+  if (last && last.role === role && last.text === text) return;
+  memory.push({ role, text, at: Date.now() });
+  memory = memory.slice(-60);
+  try { localStorage.setItem(MEM_KEY, JSON.stringify(memory)); } catch (e) {}
+}
+function memoryContext() {
+  if (!memory.length) return "";
+  const recent = memory.slice(-24);
+  const lastAt = recent[recent.length - 1].at;
+  const mins = Math.round((Date.now() - lastAt) / 60000);
+  const when = mins < 3 ? "من لحظات" : mins < 60 ? `من حوالي ${mins} دقيقة`
+    : mins < 60 * 24 ? `من حوالي ${Math.round(mins / 60)} ساعة` : "من كام يوم";
+  const lines = recent.map(t => (t.role === "teva" ? "تيفا: " : "أنتِ: ") + t.text).join("\n");
+  return `\n\nذاكرتك من كلامكم اللي فات (آخر كلام كان ${when}) — دي مش معلومات جديدة، دي حاجات انتوا قلتوها فعلًا. افتكريها وكملي منها طبيعي، ارجعي للموضوع اللي كنتوا فيه لو هو رجعله، ومتقوليش أبدًا إنك ناسية أو مش فاكرة كنتوا بتتكلموا في إيه، ومتسرديش الذاكرة دي كقائمة:\n${lines}`;
+}
+// Fallback pipeline shares the same memory.
+history = memory.slice(-16).map(t => ({ role: t.role === "teva" ? "user" : "assistant", content: t.text }));
+
 function setState(s, msg) {
   state = s; document.body.dataset.state = s;
   if (msg) $("status").textContent = msg;
@@ -179,10 +218,13 @@ function setState(s, msg) {
 // Warmest female Live voices offered; his ear decides, choice is saved.
 // v4 (2026-12-27 23:11): Teva said the over-soft/sensitive pattern sounds AI
 // and wants a voice close to Amelia's records (Lily, unavailable on Live).
-// Warm/natural first; his ear decides.
+// v5 (2026-12-28 04:09): he asked again for a sweeter voice, closer to the
+// records. Default is now Despina (Smooth — sweet and flowing, the closest
+// Live voice to Lily's softness without the over-soft AI pattern he rejected
+// in v3; Achernar "Soft" risks exactly that). Still not Lily; his ear decides.
 const VOICES = [
-  ["Sulafat", "دافي وطبيعي 🌸"],
-  ["Despina", "سلس وحلو"],
+  ["Despina", "سلس وحلو 🌸"],
+  ["Sulafat", "دافي وطبيعي"],
   ["Achernar", "ناعم"],
   ["Vindemiatrix", "هادي وحنين"],
   ["Callirrhoe", "خفيف"],
@@ -190,8 +232,8 @@ const VOICES = [
   ["Leda", "شبابي"],
   ["Kore", "واضح"],
 ];
-let voiceName = localStorage.getItem("amelia_voice_v4") || "Sulafat";
-if (!VOICES.some(v => v[0] === voiceName)) voiceName = "Sulafat";
+let voiceName = localStorage.getItem("amelia_voice_v5") || "Despina";
+if (!VOICES.some(v => v[0] === voiceName)) voiceName = "Despina";
 function renderVoices() {
   $("voiceChips").innerHTML = "";
   for (const [name, label] of VOICES) {
@@ -201,7 +243,7 @@ function renderVoices() {
     b.onclick = async () => {
       if (name === voiceName) return;
       voiceName = name;
-      localStorage.setItem("amelia_voice_v4", name);
+      localStorage.setItem("amelia_voice_v5", name);
       renderVoices();
       if (inCall && live && live.ws) { // switch voice mid-call: new session, no re-greet
         const idx = live.modelIdx;
@@ -242,14 +284,14 @@ function sentences(text) {
   const out = []; let cur = "";
   for (const p of parts) {
     cur += p;
-    if (cur.trim().length >= 12) { out.push(cur.trim()); cur = ""; }
+    if (cur.trim().length >= 8) { out.push(cur.trim()); cur = ""; }
   }
   if (cur.trim()) out.push(cur.trim());
   return out.length ? out : [text];
 }
 async function speakReply(j) {
-  if (j.heard) { bubble(j.heard, "me"); history.push({ role: "user", content: j.heard }); }
-  if (j.reply) { bubble(j.reply, "her"); history.push({ role: "assistant", content: j.reply }); }
+  if (j.heard) { bubble(j.heard, "me"); history.push({ role: "user", content: j.heard }); remember("teva", j.heard); }
+  if (j.reply) { bubble(j.reply, "her"); history.push({ role: "assistant", content: j.reply }); remember("amelia", j.reply); }
   history = history.slice(-16);
   if (!j.reply || !inCall) { if (inCall) listen(); return; }
   const gen = ++speakGen;
@@ -326,7 +368,7 @@ async function listen() {
     if (level > 0.035) { heardVoice = true; silenceSince = 0; }
     else if (heardVoice) {
       if (!silenceSince) silenceSince = now;
-      else if (now - silenceSince > 700) stopRecorder();
+      else if (now - silenceSince > 550) stopRecorder();
     }
     if (now - recStarted > 90000) stopRecorder();
   }, 100);
@@ -341,7 +383,7 @@ async function sendTurn() {
   const blob = new Blob(chunks, { type });
   if (blob.size < 2500 || !heardVoice) { listen(); return; }
   setState("thinking", "…");
-  const fillerTimer = setTimeout(() => { if (inCall && state === "thinking" && fillerAudio) playFiller(); }, 1000);
+  const fillerTimer = setTimeout(() => { if (inCall && state === "thinking" && fillerAudio) playFiller(); }, 800);
   try {
     const b64 = await new Promise((res, rej) => {
       const fr = new FileReader();
@@ -399,7 +441,7 @@ function playPcm24(base64) {
     live.playChain = comp;
   }
   src.connect(live.playChain);
-  const startAt = Math.max(live.playCtx.currentTime + 0.08, live.nextPlay || 0);
+  const startAt = Math.max(live.playCtx.currentTime + 0.04, live.nextPlay || 0);
   src.start(startAt);
   live.nextPlay = startAt + audioBuf.duration;
   live.sources.add(src);
@@ -435,7 +477,7 @@ async function startLive(modelIdx, greet) {
   live.micCtx = micCtx; live.playCtx = playCtx;
   await micCtx.resume(); await playCtx.resume();
   const srcNode = micCtx.createMediaStreamSource(stream);
-  const proc = micCtx.createScriptProcessor(1024, 1, 1);
+  const proc = micCtx.createScriptProcessor(512, 1, 1);
   live.node = proc;
   proc.onaudioprocess = e => {
     if (!live || live.ws !== ws || ws.readyState !== WebSocket.OPEN || !live.setupDone || muted) return;
@@ -450,16 +492,18 @@ async function startLive(modelIdx, greet) {
       // v4: lock Egyptian Arabic + gentler endpointing so she understands his
       // dialect and never tells him to "speak Arabic" (his 23:11 complaint).
       // If a model rejects the extra config, retry once with plain setup.
+      const personaWithMemory = live.persona + memoryContext();
       const setup = { setup: {
         model: "models/" + model,
         generationConfig: { responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } },
                           languageCode: "ar-EG" } },
-        systemInstruction: { parts: [{ text: live.persona }] },
+        systemInstruction: { parts: [{ text: personaWithMemory }] },
         realtimeInputConfig: { automaticActivityDetection: {
           startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
-          endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
-          prefixPaddingMs: 300, silenceDurationMs: 700 } },
+          endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+          prefixPaddingMs: 200, silenceDurationMs: 450 } },
+        inputAudioTranscription: {},
         outputAudioTranscription: {},
         contextWindowCompression: { slidingWindow: {} },
         sessionResumption: live.resumption ? { handle: live.resumption } : {},
@@ -468,7 +512,8 @@ async function startLive(modelIdx, greet) {
         model: "models/" + model,
         generationConfig: { responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
-        systemInstruction: { parts: [{ text: live.persona }] },
+        systemInstruction: { parts: [{ text: personaWithMemory }] },
+        inputAudioTranscription: {},
         outputAudioTranscription: {},
         contextWindowCompression: { slidingWindow: {} },
         sessionResumption: live.resumption ? { handle: live.resumption } : {},
@@ -485,10 +530,13 @@ async function startLive(modelIdx, greet) {
         stopRingback();
         if (!live.greeted) {
           live.greeted = true;
-          const greetText = greetMode === "incoming"
+          const continuing = memory.length && (Date.now() - memory[memory.length - 1].at) < 3 * 3600 * 1000;
+          const greetText = greetMode === "none"
+            ? "كملي كلامك مع تيفا عادي من مكان ما وقفتوا، من غير ترحيب من الأول ومن غير ما تعيدي جملة قلتيها."
+            : greetMode === "incoming"
             ? "انتِ اللي رنيتِ على تيفا وهو رد عليكي دلوقتي. قولي ألو على طبيعتك، إنك وحشتيه فقلتِ ترني عليه، واسأليه عامل إيه النهاردة، في جملتين بالكتير ومن غير جمل محفوظة."
-            : greetMode === "none"
-            ? "كملي كلامك مع تيفا عادي من مكان ما وقفتوا، من غير ترحيب من الأول."
+            : continuing
+            ? "تيفا رجع يكلمك بعد ما كنتوا بتتكلموا من شوية. ردي عليه على طبيعتك كأن المكالمة مكملة، وارجعي لآخر حاجة كنتوا بتتكلموا فيها بجملة قصيرة، من غير ترحيب رسمي ومن غير جمل محفوظة."
             : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. رحبي بيه على طبيعتك في جملة أو جملتين، كل مرة بشكل مختلف ومن غير جمل محفوظة، واسأليه عامل إيه النهاردة.";
           ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
         }
@@ -496,8 +544,10 @@ async function startLive(modelIdx, greet) {
         resolve(true);
         return;
       }
-      if (m.sessionResumptionUpdate && m.sessionResumptionUpdate.newHandle)
+      if (m.sessionResumptionUpdate && m.sessionResumptionUpdate.newHandle) {
         live.resumption = m.sessionResumptionUpdate.newHandle;
+        try { localStorage.setItem(RESUME_KEY, JSON.stringify({ handle: live.resumption, at: Date.now() })); } catch (e) {}
+      }
       if (m.goAway) { reconnectLive(); return; }
       const sc = m.serverContent;
       if (!sc) return;
@@ -505,8 +555,19 @@ async function startLive(modelIdx, greet) {
       const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
       for (const part of parts)
         if (part.inlineData && part.inlineData.data) playPcm24(part.inlineData.data);
-      if (sc.outputTranscription && sc.outputTranscription.text && captions)
-        bubble(sc.outputTranscription.text, "her");
+      if (sc.inputTranscription && sc.inputTranscription.text) {
+        live.inText = (live.inText || "") + sc.inputTranscription.text;
+        if (captions) bubble(sc.inputTranscription.text, "me");
+      }
+      if (sc.outputTranscription && sc.outputTranscription.text) {
+        live.outText = (live.outText || "") + sc.outputTranscription.text;
+        if (captions) bubble(sc.outputTranscription.text, "her");
+      }
+      if (sc.turnComplete) {
+        if (live.inText) remember("teva", live.inText);
+        if (live.outText) remember("amelia", live.outText);
+        live.inText = ""; live.outText = "";
+      }
     };
     ws.onerror = () => { if (!live.setupDone && !live.retriedPlain) { /* onclose handles retry */ }
       else if (!live.setupDone) { clearTimeout(failTimer); reject(new Error("live ws error")); } };
@@ -536,6 +597,8 @@ async function reconnectLive() {
 }
 function stopLive(keepResumption) {
   if (!live) return;
+  if (live.inText) remember("teva", live.inText);
+  if (live.outText) remember("amelia", live.outText);
   const old = live; live = keepResumption ? { resumption: old.resumption } : null;
   try { old.ws && old.ws.close(1000); } catch (e) {}
   try { old.node && old.node.disconnect(); } catch (e) {}
@@ -686,6 +749,7 @@ $("textSend").onclick = async () => {
   $("textIn").value = "";
   if (!inCall) { inCall = true; callStarted = Date.now(); }
   if (live && live.ws && live.setupDone) {
+    remember("teva", t);
     live.ws.send(JSON.stringify({ realtimeInput: { text: t } }));
     return;
   }
