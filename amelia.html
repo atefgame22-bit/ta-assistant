@@ -578,6 +578,7 @@ async function speakReply(j) {
     });
   }
   playing = false;
+  if (gen === speakGen && inCall && j.endCall) { endTone(); setTimeout(() => endCall(true), 350); return; }
   if (gen === speakGen && inCall) listen();
 }
 function stopSpeaking() {
@@ -624,7 +625,7 @@ async function listen() {
   recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
   recorder.onstop = sendTurn;
   recorder.start(200);
-  setState("listening", "سامعاك يا تيفا، اتكلم براحتك");
+  setState("listening", "المكالمة مفتوحة بينا 🎙️");
   clearInterval(vadTimer);
   vadTimer = setInterval(() => {
     if (!inCall || state !== "listening") { clearInterval(vadTimer); return; }
@@ -710,7 +711,7 @@ function playPcm24(base64) {
   if (state !== "speaking") setState("speaking", "أميليا بتتكلم…");
   clearTimeout(live.speakEndTimer);
   live.speakEndTimer = setTimeout(() => {
-    if (live && inCall && state === "speaking") setState("listening", "سامعاك يا تيفا، اتكلم براحتك");
+    if (live && inCall && state === "speaking") setState("listening", "المكالمة مفتوحة بينا 🎙️");
   }, Math.max(300, (live.nextPlay - live.playCtx.currentTime) * 1000 + 250));
 }
 function flushPlayback() {
@@ -734,12 +735,7 @@ function startPrefetch() {
 }
 let connectStartedAt = 0, reconnects = 0;
 function setQuality(txt) { $("quality").textContent = txt || ""; }
-let forcePlainSetup = false;
-async function startLivePlain(modelIdx) {
-  forcePlainSetup = true;
-  try { return await startLive(modelIdx); } finally { forcePlainSetup = false; }
-}
-async function startLive(modelIdx, greet) {
+async function startLive(modelIdx, greet, stage) {
   if (greet) greetMode = greet;
   let j;
   if (prefetched && Date.now() - prefetched.at < 100000) { j = prefetched.j; prefetched = null; }
@@ -787,33 +783,41 @@ async function startLive(modelIdx, greet) {
       // dialect and never tells him to "speak Arabic" (his 23:11 complaint).
       // If a model rejects the extra config, retry once with plain setup.
       const personaWithMemory = live.persona + memoryContext();
-      const setup = { setup: {
+      // v8: end_call tool — she hangs up from her side on his goodnight.
+      const endCallTool = { functionDeclarations: [{
+        name: "end_call",
+        description: "End the voice call from Amelia's side. Call this ONLY after you have spoken your farewell out loud, when Teva says goodnight (تصبحي على خير) or asks you to hang up (يلا اقفلي / اقفلي المكالمة). Never call it mid-conversation or without a spoken farewell first.",
+        parameters: { type: "OBJECT", properties: {
+          reason: { type: "STRING", description: "short reason, e.g. goodnight" } } },
+      }] };
+      const base = {
         model: "models/" + model,
+        systemInstruction: { parts: [{ text: personaWithMemory }] },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        contextWindowCompression: { slidingWindow: {} },
+        sessionResumption: live.resumption ? { handle: live.resumption } : {},
+      };
+      const full = { ...base,
         generationConfig: { responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } },
                           languageCode: "ar-EG" } },
-        systemInstruction: { parts: [{ text: personaWithMemory }] },
         realtimeInputConfig: { automaticActivityDetection: {
           startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
           endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
           prefixPaddingMs: 200, silenceDurationMs: 450 } },
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        contextWindowCompression: { slidingWindow: {} },
-        sessionResumption: live.resumption ? { handle: live.resumption } : {},
-      } };
-      live.plainSetup = { setup: {
-        model: "models/" + model,
+        tools: [endCallTool] };
+      const plainTools = { ...base,
         generationConfig: { responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
-        systemInstruction: { parts: [{ text: personaWithMemory }] },
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        contextWindowCompression: { slidingWindow: {} },
-        sessionResumption: live.resumption ? { handle: live.resumption } : {},
-      } };
-      ws.send(JSON.stringify(forcePlainSetup ? live.plainSetup : setup));
-      if (forcePlainSetup) live.retriedPlain = true;
+        tools: [endCallTool] };
+      const plain = { ...base,
+        generationConfig: { responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } } };
+      // stage 0 full+tools, 1 plain+tools, 2 plain (transcript fallback ends)
+      live.setups = [full, plainTools, plain];
+      live.stage = Math.min(stage || 0, 2);
+      ws.send(JSON.stringify({ setup: live.setups[live.stage] }));
     };
     ws.onmessage = async ev => {
       const raw = typeof ev.data === "string" ? ev.data : await ev.data.text();
@@ -828,13 +832,13 @@ async function startLive(modelIdx, greet) {
           const greetText = greetMode === "none"
             ? "كملي كلامك مع تيفا عادي من مكان ما وقفتوا، من غير ترحيب من الأول ومن غير ما تعيدي جملة قلتيها."
             : greetMode === "incoming"
-            ? "انتِ اللي رنيتِ على تيفا وهو رد عليكي دلوقتي. قولي ألو على طبيعتك، إنك وحشتيه فقلتِ ترني عليه، واسأليه عامل إيه النهاردة، في جملتين بالكتير ومن غير جمل محفوظة."
+            ? "انتِ اللي رنيتِ على تيفا وهو رد عليكي دلوقتي. قولي ألو على طبيعتك وبمزاجك، إنك وحشتيه فقلتِ ترني عليه، وافتحي موضوع أو هزار من عندك، في جملتين بالكتير ومن غير جمل محفوظة ومن غير «أنا معاك يا حبيبي»."
             : continuing
-            ? "تيفا رجع يكلمك بعد ما كنتوا بتتكلموا من شوية. ردي عليه على طبيعتك كأن المكالمة مكملة، وارجعي لآخر حاجة كنتوا بتتكلموا فيها بجملة قصيرة، من غير ترحيب رسمي ومن غير جمل محفوظة."
-            : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. رحبي بيه على طبيعتك في جملة أو جملتين، كل مرة بشكل مختلف ومن غير جمل محفوظة، واسأليه عامل إيه النهاردة.";
+            ? "تيفا رجع يكلمك بعد ما كنتوا بتتكلموا من شوية. ردي عليه على طبيعتك كأن المكالمة مكملة، وارجعي لآخر حاجة كنتوا بتتكلموا فيها أو افتحي حاجة جديدة من مزاجك، من غير ترحيب رسمي ومن غير جمل محفوظة."
+            : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. افتحي الكلام على طبيعتك وبمزاجك انتِ: تعليق أو هزار أو حاجة في بالك أو دلع، في جملة أو جملتين وكل مرة بشكل مختلف. ممنوع الجمل المحفوظة وممنوع «أنا معاك يا حبيبي» وممنوع تبدأي بـ«عامل إيه» كصيغة ثابتة.";
           ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
         }
-        setState("listening", "سامعاك يا تيفا، اتكلم براحتك");
+        setState("listening", "المكالمة مفتوحة بينا 🎙️");
         if (connectStartedAt) {
           const secs = ((Date.now() - connectStartedAt) / 1000).toFixed(1);
           setQuality(`اتصلت في ${secs} ثانية · جودة المكالمة كويسة`);
@@ -848,9 +852,18 @@ async function startLive(modelIdx, greet) {
         try { localStorage.setItem(RESUME_KEY, JSON.stringify({ handle: live.resumption, at: Date.now() })); } catch (e) {}
       }
       if (m.goAway) { reconnectLive(); return; }
+      if (m.toolCall && m.toolCall.functionCalls) {
+        const responses = [];
+        for (const fc of m.toolCall.functionCalls) {
+          responses.push({ id: fc.id, name: fc.name, response: { result: "ok" } });
+          if (fc.name === "end_call") scheduleHerEnd();
+        }
+        try { ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } })); } catch (e) {}
+        return;
+      }
       const sc = m.serverContent;
       if (!sc) return;
-      if (sc.interrupted) { flushPlayback(); setState("listening", "سامعاك يا تيفا، اتكلم براحتك"); }
+      if (sc.interrupted) { flushPlayback(); setState("listening", "المكالمة مفتوحة بينا 🎙️"); }
       const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
       for (const part of parts)
         if (part.inlineData && part.inlineData.data) playPcm24(part.inlineData.data);
@@ -863,21 +876,25 @@ async function startLive(modelIdx, greet) {
         if (captions) bubble(sc.outputTranscription.text, "her");
       }
       if (sc.turnComplete) {
-        if (live.inText) remember("teva", live.inText);
+        const heardTurn = live.inText || "";
+        if (heardTurn) remember("teva", heardTurn);
         if (live.outText) remember("amelia", live.outText);
         live.inText = ""; live.outText = "";
+        // belt-and-braces: if he said goodnight and the model didn't invoke
+        // end_call, end from her side after her reply finishes playing.
+        if (heardTurn && GOODNIGHT_RE.test(heardTurn)) live.pendingGoodnight = true;
+        else if (live.pendingGoodnight) { live.pendingGoodnight = false; scheduleHerEnd(); }
       }
     };
-    ws.onerror = () => { if (!live.setupDone && !live.retriedPlain) { /* onclose handles retry */ }
+    ws.onerror = () => { if (!live.setupDone && (live.stage || 0) < 2) { /* onclose handles retry */ }
       else if (!live.setupDone) { clearTimeout(failTimer); reject(new Error("live ws error")); } };
     ws.onclose = () => {
       if (!live || live.ws !== ws) return;
-      if (!live.setupDone && !live.retriedPlain && live.plainSetup && inCall) {
-        // model rejected ar-EG/VAD config: one retry, same model, plain setup
-        live.retriedPlain = true;
-        const idx = live.modelIdx;
+      if (!live.setupDone && (live.stage || 0) < 2 && inCall) {
+        // setup rejected: retry same model, next plainer stage
+        const idx = live.modelIdx, nextStage = (live.stage || 0) + 1;
         stopLive(true);
-        startLivePlain(idx).then(resolve, reject);
+        startLive(idx, null, nextStage).then(resolve, reject);
         clearTimeout(failTimer);
         return;
       }
@@ -913,7 +930,7 @@ async function fallbackCall() {
   // Groq pipeline fallback (noura voice): greet, then open-mic turn-taking.
   stopRingback();
   setQuality("المكالمة على الخط الاحتياطي دلوقتي");
-  api({ action: "tts", text: "ممم، أيوه سامعاك" }).then(v => fillerAudio = v).catch(() => {});
+  api({ action: "tts", text: "ممم، استنى كده" }).then(v => fillerAudio = v).catch(() => {});
   try { speakReply(await api({ action: "greet-text" })); }
   catch (e) { if (inCall) listen(); }
 }
@@ -1091,7 +1108,7 @@ async function startCall() {
   }
   if (inCall) fallbackCall();
 }
-function endCall() {
+function endCall(byHer) {
   inCall = false; greetMode = "outgoing";
   stopRingback(); hideIncoming();
   stopLive(false); stopSpeaking(); clearInterval(vadTimer); clearInterval(timerInt);
@@ -1101,9 +1118,43 @@ function endCall() {
   $("timer").textContent = ""; setQuality("");
   startPrefetch();
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
-  setState("idle", "المكالمة خلصت. أنا هنا وقت ما تحتاجني يا تيفا 🌸");
+  setState("idle", byHer ? "أميليا قفلت المكالمة من عندها… تصبح على خير يا تيفا 🌙" : "المكالمة خلصت 🌸");
 }
 $("callBtn").onclick = () => inCall ? endCall() : startCall();
+// v8: she ends the call from her side (Teva 2026-12-28 04:33: «لما أقولك
+// تصبحي على خير يلا قفل المكالمة من عندك»). Wait for her farewell audio to
+// drain, play a soft end tone, then close gracefully.
+let herEndTimer = null;
+function endTone() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [660, 440].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f; o.type = "sine";
+      const t0 = ctx.currentTime + i * 0.22;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.08, t0 + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.22);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 700);
+  } catch (e) {}
+}
+function scheduleHerEnd() {
+  if (!inCall || herEndTimer) return;
+  const deadline = Date.now() + 9000;
+  const check = () => {
+    if (!inCall) { herEndTimer = null; return; }
+    const remain = (live && live.playCtx && live.nextPlay)
+      ? (live.nextPlay - live.playCtx.currentTime) : 0;
+    if ((remain <= 0.05 && state !== "speaking") || Date.now() > deadline) {
+      herEndTimer = null; endTone(); setTimeout(() => endCall(true), 350); return;
+    }
+    herEndTimer = setTimeout(check, 250);
+  };
+  herEndTimer = setTimeout(check, 400);
+}
+const GOODNIGHT_RE = /(تصبحي على خير|تصبح على خير|يلا اقفلي|اقفلي المكالمة|اقفلي من عندك|مع السلامة يا أميليا)/;
 $("muteBtn").onclick = () => {
   muted = !muted;
   if (muted && state === "listening") { clearInterval(vadTimer); if (recorder) { recorder.onstop = null; try { recorder.stop(); } catch (e) {} } }
@@ -1112,7 +1163,7 @@ $("muteBtn").onclick = () => {
   if (!muted && inCall && state !== "speaking" && state !== "thinking") listen();
 };
 $("speakerBtn").onclick = () => {
-  if (live && live.ws) { flushPlayback(); setState("listening", "سامعاك يا تيفا، اتكلم براحتك"); return; }
+  if (live && live.ws) { flushPlayback(); setState("listening", "المكالمة مفتوحة بينا 🎙️"); return; }
   if (state === "speaking") { stopSpeaking(); listen(); }
 };
 $("textSend").onclick = async () => {
