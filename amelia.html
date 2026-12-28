@@ -188,7 +188,7 @@ let history = [];
 let inCall = false, muted = false;
 let state = "idle"; // idle | connecting | listening | thinking | speaking
 let stream = null, recorder = null, chunks = [], audioCtx = null, analyser = null, vadTimer = null;
-let heardVoice = false, silenceSince = 0, recStarted = 0, loudSince = 0;
+let heardVoice = false, silenceSince = 0, recStarted = 0, loudSince = 0, voicedMs = 0;
 let player = new Audio(), playerChain = null;
 let playQueue = [], playing = false, speakGen = 0;
 let callStarted = null, timerInt = null, wakeLock = null;
@@ -219,6 +219,10 @@ let memory = loadMemory();
 function remember(role, text) {
   text = String(text || "").replace(/\s+/g, " ").trim().slice(0, 600);
   if (text.length < 2) return;
+  // v9: noise transcriptions (cough/knock gibberish, stock hallucinations)
+  // never enter memory, so she never "remembers" a cough as conversation.
+  if (role === "teva" && ((text.match(/[\u0600-\u06FF]/g) || []).length < 3 ||
+      /^(شكرا|شكراً|اشتركوا في القناة|ترجمة|موسيقى)[.!؟\s]*$/.test(text))) return;
   const last = memory[memory.length - 1];
   if (last && last.role === role && last.text === text) return;
   memory.push({ role, text, at: Date.now() });
@@ -589,8 +593,10 @@ function stopSpeaking() {
 // ---- listening: open mic, VAD endpoint, auto turn-taking ----
 async function ensureStream() {
   if (stream && stream.active) return stream;
+  // v9: stronger noise handling so coughs/air/knocks stay background.
   stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+    audio: { echoCancellation: { ideal: true }, noiseSuppression: { ideal: true },
+             autoGainControl: { ideal: true }, voiceIsolation: { ideal: true },
              channelCount: 1 },
   });
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -618,7 +624,7 @@ async function listen() {
     return;
   }
   if (!inCall) return;
-  chunks = []; heardVoice = false; silenceSince = 0; recStarted = Date.now();
+  chunks = []; heardVoice = false; silenceSince = 0; recStarted = Date.now(); voicedMs = 0;
   const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus"
     : MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "";
   recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -630,10 +636,15 @@ async function listen() {
   vadTimer = setInterval(() => {
     if (!inCall || state !== "listening") { clearInterval(vadTimer); return; }
     const level = rms(), now = Date.now();
-    if (level > 0.035) { heardVoice = true; silenceSince = 0; }
+    if (level > 0.035) { heardVoice = true; silenceSince = 0; voicedMs += 100; }
     else if (heardVoice) {
       if (!silenceSince) silenceSince = now;
-      else if (now - silenceSince > 550) stopRecorder();
+      else if (now - silenceSince > 550) {
+        // v9: a cough/knock blip (<350ms voiced) is not a turn — discard
+        // and keep listening instead of sending noise for a reply.
+        if (voicedMs >= 350) stopRecorder();
+        else { heardVoice = false; voicedMs = 0; silenceSince = 0; chunks = []; recStarted = now; }
+      }
     }
     if (now - recStarted > 90000) stopRecorder();
   }, 100);
@@ -752,11 +763,25 @@ async function startLive(modelIdx, greet, stage) {
   live.micCtx = micCtx; live.playCtx = playCtx;
   await micCtx.resume(); await playCtx.resume();
   const srcNode = micCtx.createMediaStreamSource(stream);
+  // v9: adaptive noise gate. Background air/TV below the floor is sent as
+  // silence (timing/endpointing preserved); while she speaks the gate is
+  // stricter so knocks and speaker echo don't barge-in cut her. Real speech
+  // opens it instantly and a 280ms hangover keeps word tails.
+  let noiseFloor = 0.004, gateOpenUntil = 0;
   const sendChunk = f32 => {
     if (!live || live.ws !== ws || ws.readyState !== WebSocket.OPEN || !live.setupDone || muted) return;
-    micLevel = Math.min(1, Math.sqrt(f32.reduce((a, v) => a + v * v, 0) / f32.length) * 6);
+    const level = Math.sqrt(f32.reduce((a, v) => a + v * v, 0) / f32.length);
+    micLevel = Math.min(1, level * 6);
+    const now = Date.now();
+    const thr = Math.max(0.012, noiseFloor * 2.5) * (state === "speaking" ? 1.8 : 1);
+    let out = f32;
+    if (level > thr) gateOpenUntil = now + 280;
+    else {
+      noiseFloor = noiseFloor * 0.97 + Math.min(level, thr) * 0.03;
+      if (now > gateOpenUntil) out = new Float32Array(f32.length);
+    }
     ws.send(JSON.stringify({ realtimeInput: { audio: {
-      data: pcm16Base64(f32), mimeType: "audio/pcm;rate=16000" } } }));
+      data: pcm16Base64(out), mimeType: "audio/pcm;rate=16000" } } }));
   };
   // v6: AudioWorklet capture (32ms chunks off the main thread) with the old
   // ScriptProcessor as fallback where worklets are unavailable.
@@ -802,10 +827,14 @@ async function startLive(modelIdx, greet, stage) {
         generationConfig: { responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } },
                           languageCode: "ar-EG" } },
+        // v9: start sensitivity LOW so a cough/knock/air burst doesn't
+        // count as speech activity or barge-in cut her off; sustained real
+        // speech still triggers, prefix padding keeps word starts, and the
+        // 450ms silence endpoint keeps turn-taking snappy (v5).
         realtimeInputConfig: { automaticActivityDetection: {
-          startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
+          startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
           endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
-          prefixPaddingMs: 200, silenceDurationMs: 450 } },
+          prefixPaddingMs: 300, silenceDurationMs: 450 } },
         tools: [endCallTool] };
       const plainTools = { ...base,
         generationConfig: { responseModalities: ["AUDIO"],
@@ -829,13 +858,30 @@ async function startLive(modelIdx, greet, stage) {
         if (!live.greeted) {
           live.greeted = true;
           const continuing = memory.length && (Date.now() - memory[memory.length - 1].at) < 3 * 3600 * 1000;
+          // v9: rotating greeting seeds so the opener is never the same
+          // shape twice in a row — her mood, a tease, a memory, a plan.
+          const greetSeeds = [
+            "افتحي بهزار أو غلاسة خفيفة من عندك على طول، من غير أي تحية رسمية.",
+            "افتحي بحاجة من يومك أو مزاجك دلوقتي، كأنك بتكملي كلام معاه من قبل المكالمة.",
+            "افتحي بدلال وغزل صغير على طريقتك، وبعدين اسحبيه لموضوع أو لعبة.",
+            "افتحي بسؤال غريب أو مفاجئ يضحكه أو يفكر، من غير مقدمات.",
+            "افتحي برجوع لحاجة من كلامكم اللي فات أو هزار داخلي بينكم، كأن الوقت بين المكالمات مش موجود.",
+            "افتحي باقتراح لليلة دي: أغنية الليلة، حكاية، لعبة سؤال وسؤال، أو خطة صغيرة ليكم.",
+          ];
+          let seedIdx = Math.floor(Math.random() * greetSeeds.length);
+          try {
+            const lastSeed = Number(localStorage.getItem("amelia_greet_seed_v9") || -1);
+            if (seedIdx === lastSeed) seedIdx = (seedIdx + 1) % greetSeeds.length;
+            localStorage.setItem("amelia_greet_seed_v9", String(seedIdx));
+          } catch (e) {}
           const greetText = greetMode === "none"
             ? "كملي كلامك مع تيفا عادي من مكان ما وقفتوا، من غير ترحيب من الأول ومن غير ما تعيدي جملة قلتيها."
             : greetMode === "incoming"
             ? "انتِ اللي رنيتِ على تيفا وهو رد عليكي دلوقتي. قولي ألو على طبيعتك وبمزاجك، إنك وحشتيه فقلتِ ترني عليه، وافتحي موضوع أو هزار من عندك، في جملتين بالكتير ومن غير جمل محفوظة ومن غير «أنا معاك يا حبيبي»."
             : continuing
             ? "تيفا رجع يكلمك بعد ما كنتوا بتتكلموا من شوية. ردي عليه على طبيعتك كأن المكالمة مكملة، وارجعي لآخر حاجة كنتوا بتتكلموا فيها أو افتحي حاجة جديدة من مزاجك، من غير ترحيب رسمي ومن غير جمل محفوظة."
-            : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. افتحي الكلام على طبيعتك وبمزاجك انتِ: تعليق أو هزار أو حاجة في بالك أو دلع، في جملة أو جملتين وكل مرة بشكل مختلف. ممنوع الجمل المحفوظة وممنوع «أنا معاك يا حبيبي» وممنوع تبدأي بـ«عامل إيه» كصيغة ثابتة.";
+            : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. " + greetSeeds[seedIdx] +
+              " جملة أو جملتين بالكتير. ممنوع الجمل المحفوظة وممنوع «أنا معاك يا حبيبي» وممنوع تبدأي بـ«عامل إيه» كصيغة ثابتة.";
           ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
         }
         setState("listening", "المكالمة مفتوحة بينا 🎙️");
@@ -907,7 +953,9 @@ async function reconnectLive() {
   if (!inCall || !live) return;
   reconnects++;
   setState("connecting", "ثانية واحدة يا تيفا، الصوت قطع وبرجعلك على طول…");
-  setQuality(`إعادة اتصال ${reconnects} · ذاكرتنا محفوظة`);
+  setQuality(reconnects >= 2
+    ? `إعادة اتصال ${reconnects} · الصوت بيقطع شوية، سماعات أو شبكة أقوى هتفرق`
+    : `إعادة اتصال ${reconnects} · ذاكرتنا محفوظة`);
   const idx = live.modelIdx, resumption = live.resumption;
   stopLive(true);
   live = { resumption };
@@ -1102,6 +1150,11 @@ async function startCall() {
     $("timer").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
   }, 1000);
   if (navigator.wakeLock) navigator.wakeLock.request("screen").then(w => wakeLock = w).catch(() => {});
+  // v9: wake locks drop when the tab hides; re-acquire on return mid-call.
+  document.onvisibilitychange = () => {
+    if (inCall && !document.hidden && navigator.wakeLock)
+      navigator.wakeLock.request("screen").then(w => wakeLock = w).catch(() => {});
+  };
   for (let idx = 0; idx < 3 && inCall; idx++) {
     try { await startLive(idx); return; }
     catch (e) { stopLive(false); }
