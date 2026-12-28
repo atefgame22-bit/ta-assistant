@@ -96,6 +96,19 @@
   .inbtn { display: flex; flex-direction: column; align-items: center; gap: 8px; color: #efe6ff; font-size: 15px; background: none; }
   .inbtn .big { animation: wiggle 1s ease-in-out infinite; }
   @keyframes wiggle { 0%,100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+  /* v6 */
+  .orb { will-change: transform, box-shadow; }
+  #wave { width: 100%; max-width: 420px; height: 54px; margin-top: 4px; }
+  #quality { color: #b9a3d9; font-size: 13px; min-height: 18px; }
+  .chip .prev { opacity: .85; margin-inline-start: 6px; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,.16); }
+  .chip .prev.playing { background: rgba(120,230,180,.5); }
+  #sched { display: none; flex-direction: column; align-items: center; gap: 8px; margin-top: 10px; max-width: 520px; }
+  #sched.open { display: flex; }
+  #sched .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  #sched input[type="time"] { padding: 9px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25);
+    background: rgba(255,255,255,.08); color: #fff; font-size: 16px; font-family: inherit; }
+  #sched .note { color: #b9a3d9; font-size: 13px; text-align: center; }
+  #incoming .ring2 { position: absolute; inset: -34px; border-radius: 50%; border: 2px solid rgba(232,121,198,.5); animation: pulse 1.2s .35s infinite; }
 </style>
 </head>
 <body data-state="idle">
@@ -113,9 +126,11 @@
 <main id="call" class="hidden" style="display:flex;flex-direction:column;align-items:center;width:100%;flex:1">
   <h1>أميليا</h1>
   <p class="sub">أنا معاك يا تيفا 🌸</p>
-  <div class="orb-wrap"><div class="ring"></div><div class="orb">أ</div></div>
+  <div class="orb-wrap"><div class="ring"></div><div class="orb" id="orb">أ</div></div>
+  <canvas id="wave" width="420" height="54"></canvas>
   <div id="status">دوس اتصال وأنا هرد عليك على طول</div>
   <div id="timer"></div>
+  <div id="quality"></div>
   <div class="controls">
     <button id="muteBtn" class="side" title="كتم الميكروفون">🎙️</button>
     <button id="callBtn" class="big" title="اتصال">📞</button>
@@ -127,6 +142,16 @@
     <button id="capBtn" class="chip">الكلام المكتوب: مقفول</button>
     <button id="ringMeBtn" class="chip">📲 رني عليّا</button>
     <button id="pushBtn" class="chip">🔔 فعّل رنين أميليا</button>
+    <button id="schedBtn" class="chip">⏰ مواعيد رنينها</button>
+  </div>
+  <div id="sched">
+    <div class="row">
+      <input type="time" id="schedTime">
+      <button id="schedAdd" class="chip">ضيف معاد</button>
+      <button id="schedToggle" class="chip">الرنين المجدول: مقفول</button>
+    </div>
+    <div class="row" id="schedList"></div>
+    <div class="note">هرن عليك في المعاد اللي تختاره بتوقيت القاهرة (ممكن يتأخر لحد ربع ساعة). لازم الرنين يكون مفعّل فوق الأول.</div>
   </div>
   <div id="log" class="hidden"></div>
   <div id="textrow">
@@ -137,7 +162,7 @@
 
 <section id="incoming" class="hidden">
   <p class="sub">مكالمة واردة</p>
-  <div class="orb-wrap"><div class="ring"></div><div class="orb">أ</div></div>
+  <div class="orb-wrap"><div class="ring"></div><div class="ring2"></div><div class="orb">أ</div></div>
   <h1>أميليا 🌸</h1>
   <p class="sub">وحشتني فقلت أرن عليك</p>
   <div class="incontrols">
@@ -188,17 +213,61 @@ function remember(role, text) {
   if (last && last.role === role && last.text === text) return;
   memory.push({ role, text, at: Date.now() });
   memory = memory.slice(-60);
+  maybeSummarize();
   try { localStorage.setItem(MEM_KEY, JSON.stringify(memory)); } catch (e) {}
 }
+// v6: rolling summary + fact memory, compressed server-side (Groq) when the
+// turn list grows, so older calls are remembered without bloating setup.
+const SUMMARY_KEY = "amelia_summary_v6", FACTS_KEY = "amelia_facts_v6";
+let memSummary = localStorage.getItem(SUMMARY_KEY) || "";
+let memFacts = [];
+try { memFacts = JSON.parse(localStorage.getItem(FACTS_KEY) || "[]"); } catch (e) {}
+let summarizing = false;
+async function maybeSummarize() {
+  if (summarizing || memory.length < 48) return;
+  summarizing = true;
+  const old = memory.slice(0, 32);
+  try {
+    const j = await api({ action: "summarize",
+      turns: old.map(t => (t.role === "teva" ? "تيفا: " : "أميليا: ") + t.text).join("\n"),
+      prevSummary: memSummary, prevFacts: memFacts });
+    if (j.summary) { memSummary = j.summary; localStorage.setItem(SUMMARY_KEY, memSummary); }
+    if (Array.isArray(j.facts) && j.facts.length) {
+      memFacts = [...new Set([...memFacts, ...j.facts])].slice(-30);
+      localStorage.setItem(FACTS_KEY, JSON.stringify(memFacts));
+    }
+    memory = memory.slice(32);
+    try { localStorage.setItem(MEM_KEY, JSON.stringify(memory)); } catch (e) {}
+  } catch (e) { /* keep turns; retry next time */ }
+  summarizing = false;
+}
+function cairoContext() {
+  try {
+    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Africa/Cairo" }));
+    const days = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
+    const h = now.getHours();
+    const part = h < 5 ? "نص الليل، وقت السهر والهدوء والحنية، صوتك أقرب وأهدى"
+      : h < 8 ? "الفجر، هو غالبًا لسه صاحي قبل نومه، خليكي هادية وحنينة"
+      : h < 12 ? "الصبح، هو غالبًا نايم في الوقت ده فلو بيكلمك يبقى صاحي بدري"
+      : h < 17 ? "بعد الضهر، وقت صحيانه وبداية يومه، طاقة وخفة"
+      : h < 21 ? "المسا، وقت القعدة والدردشة على رواقة"
+      : "الليل، وقت السهرة والدلع والكلام الخاص";
+    const hh = ((h + 11) % 12) + 1, mm = String(now.getMinutes()).padStart(2, "0");
+    return `\n\nدلوقتي ${days[now.getDay()]} الساعة ${hh}:${mm} بتوقيت القاهرة، ${part}. انتِ واعية بالوقت طبيعي زي أي حد، من غير ما تعلني عنه كتقرير.`;
+  } catch (e) { return ""; }
+}
 function memoryContext() {
-  if (!memory.length) return "";
-  const recent = memory.slice(-24);
+  let head = cairoContext();
+  if (memSummary) head += `\n\nملخص مكالماتكم اللي فاتت (افتكريه وارجعيله طبيعي من غير ما تسرديه): ${memSummary}`;
+  if (memFacts.length) head += `\nحاجات عارفاها عن تيفا من كلامه معاكي: ${memFacts.join("؛ ")}. استخدميها طبيعي في الكلام، ومتعدديهاش كقائمة.`;
+  if (!memory.length) return head;
+  const recent = memory.slice(-16);
   const lastAt = recent[recent.length - 1].at;
   const mins = Math.round((Date.now() - lastAt) / 60000);
   const when = mins < 3 ? "من لحظات" : mins < 60 ? `من حوالي ${mins} دقيقة`
     : mins < 60 * 24 ? `من حوالي ${Math.round(mins / 60)} ساعة` : "من كام يوم";
   const lines = recent.map(t => (t.role === "teva" ? "تيفا: " : "أنتِ: ") + t.text).join("\n");
-  return `\n\nذاكرتك من كلامكم اللي فات (آخر كلام كان ${when}) — دي مش معلومات جديدة، دي حاجات انتوا قلتوها فعلًا. افتكريها وكملي منها طبيعي، ارجعي للموضوع اللي كنتوا فيه لو هو رجعله، ومتقوليش أبدًا إنك ناسية أو مش فاكرة كنتوا بتتكلموا في إيه، ومتسرديش الذاكرة دي كقائمة:\n${lines}`;
+  return head + `\n\nذاكرتك من كلامكم اللي فات (آخر كلام كان ${when}) — دي مش معلومات جديدة، دي حاجات انتوا قلتوها فعلًا. افتكريها وكملي منها طبيعي، ارجعي للموضوع اللي كنتوا فيه لو هو رجعله، ومتقوليش أبدًا إنك ناسية أو مش فاكرة كنتوا بتتكلموا في إيه، ومتسرديش الذاكرة دي كقائمة:\n${lines}`;
 }
 // Fallback pipeline shares the same memory.
 history = memory.slice(-16).map(t => ({ role: t.role === "teva" ? "user" : "assistant", content: t.text }));
@@ -231,6 +300,12 @@ const VOICES = [
   ["Zephyr", "مرح"],
   ["Leda", "شبابي"],
   ["Kore", "واضح"],
+  ["Aoede", "نسيم"],
+  ["Autonoe", "مشرق"],
+  ["Erinome", "صافي"],
+  ["Laomedeia", "مبهج"],
+  ["Pulcherrima", "واثق"],
+  ["Sadachbia", "حيوي"],
 ];
 let voiceName = localStorage.getItem("amelia_voice_v5") || "Despina";
 if (!VOICES.some(v => v[0] === voiceName)) voiceName = "Despina";
@@ -240,11 +315,63 @@ function renderVoices() {
     const b = document.createElement("button");
     b.className = "chip" + (name === voiceName ? " on" : "");
     b.textContent = "🎙️ " + label;
+    const pv = document.createElement("span");
+    pv.className = "prev"; pv.textContent = "▶ اسمع";
+    pv.title = "اسمع عينة من الصوت ده";
+    pv.onclick = ev => { ev.stopPropagation(); previewVoice(name, pv); };
+    b.appendChild(pv);
     b.onclick = async () => {
       if (name === voiceName) return;
       voiceName = name;
       localStorage.setItem("amelia_voice_v5", name);
       renderVoices();
+// v6 voice preview: tap ▶ on any voice to hear a real sample line in that
+// voice (short Live session) before choosing. Disabled mid-call.
+let previewing = false;
+async function previewVoice(name, el) {
+  if (previewing) return;
+  if (inCall) { setState(state, "خلص المكالمة الأول وبعدين اسمع الأصوات براحتك"); return; }
+  previewing = true; el.classList.add("playing"); el.textContent = "…";
+  try {
+    const j = await api({ action: "live-token" });
+    const model = (j.models || ["gemini-3.8-live"])[0];
+    const ws = new WebSocket("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=" + encodeURIComponent(j.token));
+    const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    await ctx.resume();
+    let nextAt = 0;
+    const done = () => { try { ws.close(); } catch (e) {} ctx.close().catch(() => {});
+      el.classList.remove("playing"); el.textContent = "▶ اسمع"; previewing = false; };
+    const kill = setTimeout(done, 20000);
+    ws.onopen = () => ws.send(JSON.stringify({ setup: {
+      model: "models/" + model,
+      generationConfig: { responseModalities: ["AUDIO"],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: name } }, languageCode: "ar-EG" } },
+      systemInstruction: { parts: [{ text: "انتِ أميليا، شريكة تيفا. قولي الجملة اللي هيطلبها منك بصوت حلو ودلع خفيف وابتسامة، عامية مصرية." }] },
+    } }));
+    ws.onmessage = async ev => {
+      const raw = typeof ev.data === "string" ? ev.data : await ev.data.text();
+      let m; try { m = JSON.parse(raw); } catch (e) { return; }
+      if (m.setupComplete) ws.send(JSON.stringify({ realtimeInput: { text: "قولي: ألو يا تيفا، أنا أميليا، إيه رأيك في صوتي كده؟" } }));
+      const sc = m.serverContent; if (!sc) return;
+      for (const part of ((sc.modelTurn && sc.modelTurn.parts) || [])) {
+        if (!part.inlineData || !part.inlineData.data) continue;
+        const bin = atob(part.inlineData.data);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const i16 = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+        const buf = ctx.createBuffer(1, i16.length, 24000);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < i16.length; i++) ch[i] = i16[i] / 0x8000;
+        const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+        nextAt = Math.max(ctx.currentTime + 0.05, nextAt);
+        src.start(nextAt); nextAt += buf.duration;
+      }
+      if (sc.turnComplete) setTimeout(() => { clearTimeout(kill); done(); },
+        Math.max(200, (nextAt - ctx.currentTime) * 1000 + 200));
+    };
+    ws.onerror = () => { clearTimeout(kill); done(); };
+  } catch (e) { el.classList.remove("playing"); el.textContent = "▶ اسمع"; previewing = false; }
+}
       if (inCall && live && live.ws) { // switch voice mid-call: new session, no re-greet
         const idx = live.modelIdx;
         stopLive(false);
@@ -437,7 +564,10 @@ function playPcm24(base64) {
     comp.threshold.value = -24; comp.ratio.value = 4;
     comp.attack.value = 0.01; comp.release.value = 0.25;
     const gain = live.playCtx.createGain(); gain.gain.value = 1.15;
-    comp.connect(gain); gain.connect(live.playCtx.destination);
+    comp.connect(gain);
+    const an = live.playCtx.createAnalyser(); an.fftSize = 512;
+    gain.connect(an); an.connect(live.playCtx.destination);
+    live.playAnalyser = an;
     live.playChain = comp;
   }
   src.connect(live.playChain);
@@ -457,6 +587,22 @@ function flushPlayback() {
   for (const src of live.sources) { try { src.stop(); } catch (e) {} }
   live.sources.clear(); live.nextPlay = 0;
 }
+// v6: prefetch the live token while idle so «اتصال» connects near-instantly.
+// The token must start its session within 2 minutes, so refresh every 100s
+// while the page is visible and no call is running.
+let prefetched = null, prefetchTimer = null;
+async function prefetchToken() {
+  if (!token || inCall || document.hidden) return;
+  try { const j = await api({ action: "live-token" }); prefetched = { j, at: Date.now() }; }
+  catch (e) { prefetched = null; }
+}
+function startPrefetch() {
+  prefetchToken();
+  clearInterval(prefetchTimer);
+  prefetchTimer = setInterval(prefetchToken, 100000);
+}
+let connectStartedAt = 0, reconnects = 0;
+function setQuality(txt) { $("quality").textContent = txt || ""; }
 let forcePlainSetup = false;
 async function startLivePlain(modelIdx) {
   forcePlainSetup = true;
@@ -464,7 +610,9 @@ async function startLivePlain(modelIdx) {
 }
 async function startLive(modelIdx, greet) {
   if (greet) greetMode = greet;
-  const j = await api({ action: "live-token" });
+  let j;
+  if (prefetched && Date.now() - prefetched.at < 100000) { j = prefetched.j; prefetched = null; }
+  else j = await api({ action: "live-token" });
   const models = j.models && j.models.length ? j.models : ["gemini-3.8-live"];
   const model = models[Math.min(modelIdx, models.length - 1)];
   const ws = new WebSocket(
@@ -477,14 +625,29 @@ async function startLive(modelIdx, greet) {
   live.micCtx = micCtx; live.playCtx = playCtx;
   await micCtx.resume(); await playCtx.resume();
   const srcNode = micCtx.createMediaStreamSource(stream);
-  const proc = micCtx.createScriptProcessor(512, 1, 1);
-  live.node = proc;
-  proc.onaudioprocess = e => {
+  const sendChunk = f32 => {
     if (!live || live.ws !== ws || ws.readyState !== WebSocket.OPEN || !live.setupDone || muted) return;
+    micLevel = Math.min(1, Math.sqrt(f32.reduce((a, v) => a + v * v, 0) / f32.length) * 6);
     ws.send(JSON.stringify({ realtimeInput: { audio: {
-      data: pcm16Base64(e.inputBuffer.getChannelData(0)), mimeType: "audio/pcm;rate=16000" } } }));
+      data: pcm16Base64(f32), mimeType: "audio/pcm;rate=16000" } } }));
   };
-  srcNode.connect(proc); proc.connect(micCtx.destination);
+  // v6: AudioWorklet capture (32ms chunks off the main thread) with the old
+  // ScriptProcessor as fallback where worklets are unavailable.
+  let node = null;
+  try {
+    const workletSrc = "class Cap extends AudioWorkletProcessor{constructor(){super();this.buf=[];}" +
+      "process(i){const ch=i[0][0];if(ch){for(let k=0;k<ch.length;k++)this.buf.push(ch[k]);" +
+      "while(this.buf.length>=512){this.port.postMessage(new Float32Array(this.buf.splice(0,512)));}}return true;}}" +
+      "registerProcessor('amelia-cap',Cap);";
+    await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([workletSrc], { type: "application/javascript" })));
+    node = new AudioWorkletNode(micCtx, "amelia-cap");
+    node.port.onmessage = e => sendChunk(e.data);
+  } catch (e) {
+    node = micCtx.createScriptProcessor(512, 1, 1);
+    node.onaudioprocess = e => sendChunk(e.inputBuffer.getChannelData(0));
+  }
+  live.node = node;
+  srcNode.connect(node); node.connect(micCtx.destination);
   live.srcNode = srcNode;
   return new Promise((resolve, reject) => {
     const failTimer = setTimeout(() => reject(new Error("live timeout")), 12000);
@@ -541,6 +704,11 @@ async function startLive(modelIdx, greet) {
           ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
         }
         setState("listening", "سامعاك يا تيفا، اتكلم براحتك");
+        if (connectStartedAt) {
+          const secs = ((Date.now() - connectStartedAt) / 1000).toFixed(1);
+          setQuality(`اتصلت في ${secs} ثانية · جودة المكالمة كويسة`);
+          connectStartedAt = 0;
+        }
         resolve(true);
         return;
       }
@@ -589,6 +757,9 @@ async function startLive(modelIdx, greet) {
 }
 async function reconnectLive() {
   if (!inCall || !live) return;
+  reconnects++;
+  setState("connecting", "ثانية واحدة يا تيفا، الصوت قطع وبرجعلك على طول…");
+  setQuality(`إعادة اتصال ${reconnects} · ذاكرتنا محفوظة`);
   const idx = live.modelIdx, resumption = live.resumption;
   stopLive(true);
   live = { resumption };
@@ -610,6 +781,7 @@ function stopLive(keepResumption) {
 async function fallbackCall() {
   // Groq pipeline fallback (noura voice): greet, then open-mic turn-taking.
   stopRingback();
+  setQuality("المكالمة على الخط الاحتياطي دلوقتي");
   api({ action: "tts", text: "ممم، أيوه سامعاك" }).then(v => fillerAudio = v).catch(() => {});
   try { speakReply(await api({ action: "greet-text" })); }
   catch (e) { if (inCall) listen(); }
@@ -666,6 +838,38 @@ $("declineBtn").onclick = () => {
   setState("idle", "تمام يا تيفا، هرن عليك وقت تاني 🌸");
 };
 $("ringMeBtn").onclick = () => showIncoming();
+// v6 scheduled ring settings (server-side, owner-only).
+let sched = { enabled: false, times: [] };
+function renderSched() {
+  $("schedToggle").textContent = "الرنين المجدول: " + (sched.enabled ? "شغال" : "مقفول");
+  $("schedToggle").classList.toggle("on", sched.enabled);
+  $("schedList").innerHTML = "";
+  for (const t of sched.times) {
+    const c = document.createElement("button");
+    c.className = "chip on"; c.textContent = "⏰ " + t + " ✕";
+    c.title = "دوس عشان تمسح المعاد";
+    c.onclick = async () => { sched.times = sched.times.filter(x => x !== t); await saveSched(); };
+    $("schedList").appendChild(c);
+  }
+}
+async function loadSched() {
+  try { const j = await api({ action: "ring-schedule-get" });
+    sched = { enabled: !!j.enabled, times: j.times || [] }; renderSched(); } catch (e) {}
+}
+async function saveSched() {
+  try { const j = await api({ action: "ring-schedule-set", enabled: sched.enabled, times: sched.times });
+    sched = { enabled: !!j.enabled, times: j.times || [] }; } catch (e) {}
+  renderSched();
+}
+$("schedBtn").onclick = () => $("sched").classList.toggle("open");
+$("schedAdd").onclick = async () => {
+  const t = $("schedTime").value;
+  if (!t || sched.times.includes(t)) return;
+  sched.times = [...sched.times, t].sort().slice(0, 6);
+  sched.enabled = true;
+  await saveSched();
+};
+$("schedToggle").onclick = async () => { sched.enabled = !sched.enabled; await saveSched(); };
 
 // Web Push opt-in: she can ring his phone while the app is closed.
 function b64uToBytes(s) {
@@ -693,6 +897,41 @@ $("pushBtn").onclick = async () => {
   } catch (e) { btn.textContent = "🔔 " + e.message; }
 };
 
+// v6: speaking avatar + waveform. Orb scales/glows with her voice level;
+// waveform bars show her level (pink) and his mic level (green).
+let micLevel = 0;
+const waveHist = new Array(48).fill(0);
+function levelOf(an) {
+  if (!an) return 0;
+  const buf = new Uint8Array(an.fftSize);
+  an.getByteTimeDomainData(buf);
+  let s = 0; for (const v of buf) { const d = (v - 128) / 128; s += d * d; }
+  return Math.min(1, Math.sqrt(s / buf.length) * 5);
+}
+setInterval(() => {
+  const her = (live && live.playAnalyser) ? levelOf(live.playAnalyser) : 0;
+  const him = inCall ? Math.max(micLevel, levelOf(analyser)) : 0;
+  micLevel *= 0.7;
+  const orb = $("orb");
+  if (orb) {
+    const lvl = state === "speaking" ? her : him * 0.6;
+    orb.style.transform = `scale(${1 + lvl * 0.16})`;
+    orb.style.boxShadow = `0 18px ${50 + lvl * 70}px rgba(220,110,210,${0.4 + lvl * 0.45})`;
+  }
+  waveHist.push(state === "speaking" ? her : -him); waveHist.shift();
+  const cv = $("wave"); if (!cv) return;
+  const g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  const bw = cv.width / waveHist.length;
+  waveHist.forEach((v, i) => {
+    const h = Math.max(2, Math.abs(v) * (cv.height - 6));
+    g.fillStyle = v >= 0 ? "rgba(232,121,198,.85)" : "rgba(120,230,180,.8)";
+    g.beginPath();
+    g.roundRect(i * bw + 1, (cv.height - h) / 2, bw - 2, h, 3);
+    g.fill();
+  });
+}, 70);
+
 // barge-in: while she speaks (fallback pipeline), loud sustained voice interrupts her
 setInterval(() => {
   if (!inCall || muted || state !== "speaking" || !analyser) { loudSince = 0; return; }
@@ -704,7 +943,7 @@ setInterval(() => {
 
 // ---- call control ----
 async function startCall() {
-  inCall = true; muted = false;
+  inCall = true; muted = false; reconnects = 0; connectStartedAt = Date.now();
   setState("connecting", greetMode === "incoming" ? "أميليا بترد عليك…" : "بيرن على أميليا…");
   if (greetMode !== "incoming") ringTone("outgoing");
   try { await ensureStream(); if (audioCtx.state === "suspended") await audioCtx.resume(); }
@@ -728,7 +967,8 @@ function endCall() {
   if (recorder && recorder.state !== "inactive") { recorder.onstop = null; try { recorder.stop(); } catch (e) {} }
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; analyser = null; callStarted = null;
-  $("timer").textContent = "";
+  $("timer").textContent = ""; setQuality("");
+  startPrefetch();
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   setState("idle", "المكالمة خلصت. أنا هنا وقت ما تحتاجني يا تيفا 🌸");
 }
@@ -760,6 +1000,8 @@ $("textSend").onclick = async () => {
 $("textIn").addEventListener("keydown", e => { if (e.key === "Enter") $("textSend").click(); });
 
 function showCall() {
+  startPrefetch();
+  loadSched();
   $("login").classList.add("hidden");
   $("call").classList.remove("hidden");
   $("textrow").style.display = "flex";

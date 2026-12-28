@@ -171,7 +171,11 @@ export default async function handler(req, res) {
   if (slot === "hubfollow") {
     const { hubFollowTick } = await import("./_grant.js");
     const r = await hubFollowTick({ source: manual ? "app-poll" : "schedule" }).catch(e => ({ ok: false, error: String(e.message || e) }));
-    return res.json({ ok: true, slot: "hubfollow", ...r });
+    // Amelia scheduled-ring tick (v6): piggybacks this */15 schedule because
+    // the project is at the Hobby 12-function limit. Never blocks hub watch.
+    let ring = null;
+    try { const { ameliaRingTick } = await import("./_amelia.js"); ring = await ameliaRingTick(); } catch (e) { ring = { ok: false }; }
+    return res.json({ ok: true, slot: "hubfollow", ...r, ameliaRing: ring });
   }
   const force = manual && (req.query?.force === "1" || req.body?.force === true);
 
