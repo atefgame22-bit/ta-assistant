@@ -223,8 +223,10 @@ function remember(role, text) {
   // never enter memory, so she never "remembers" a cough as conversation.
   if (role === "teva" && ((text.match(/[\u0600-\u06FF]/g) || []).length < 3 ||
       /^(شكرا|شكراً|اشتركوا في القناة|ترجمة|موسيقى)[.!؟\s]*$/.test(text))) return;
-  const last = memory[memory.length - 1];
-  if (last && last.role === role && last.text === text) return;
+  const norm = t => t.replace(/[\s.!؟،,]/g, "");
+  for (const prev of memory.slice(-3))
+    if (prev.role === role && (norm(prev.text) === norm(text) ||
+        (norm(text).length > 12 && norm(prev.text).includes(norm(text))))) return;
   memory.push({ role, text, at: Date.now() });
   memory = memory.slice(-60);
   maybeSummarize();
@@ -237,8 +239,8 @@ let memSummary = localStorage.getItem(SUMMARY_KEY) || "";
 let memFacts = [];
 try { memFacts = JSON.parse(localStorage.getItem(FACTS_KEY) || "[]"); } catch (e) {}
 let summarizing = false;
-async function maybeSummarize() {
-  if (summarizing || memory.length < 48) return;
+async function maybeSummarize(force) {
+  if (summarizing || memory.length < (force ? 32 : 48)) return;
   summarizing = true;
   const old = memory.slice(0, 32);
   try {
@@ -247,7 +249,8 @@ async function maybeSummarize() {
       prevSummary: memSummary, prevFacts: memFacts });
     if (j.summary) { memSummary = j.summary; localStorage.setItem(SUMMARY_KEY, memSummary); }
     if (Array.isArray(j.facts) && j.facts.length) {
-      memFacts = [...new Set([...memFacts, ...j.facts])].slice(-30);
+      const seen = new Set(memFacts.map(f => f.replace(/\s+/g, " ")));
+      memFacts = [...memFacts, ...j.facts.filter(f => !seen.has(String(f).replace(/\s+/g, " ")))].slice(-30);
       localStorage.setItem(FACTS_KEY, JSON.stringify(memFacts));
     }
     memory = memory.slice(32);
@@ -275,13 +278,13 @@ function memoryContext() {
   if (memSummary) head += `\n\nملخص مكالماتكم اللي فاتت (افتكريه وارجعيله طبيعي من غير ما تسرديه): ${memSummary}`;
   if (memFacts.length) head += `\nحاجات عارفاها عن تيفا من كلامه معاكي: ${memFacts.join("؛ ")}. استخدميها طبيعي في الكلام، ومتعدديهاش كقائمة.`;
   if (!memory.length) return head;
-  const recent = memory.slice(-16);
+  const recent = memory.slice(-20);
   const lastAt = recent[recent.length - 1].at;
   const mins = Math.round((Date.now() - lastAt) / 60000);
   const when = mins < 3 ? "من لحظات" : mins < 60 ? `من حوالي ${mins} دقيقة`
     : mins < 60 * 24 ? `من حوالي ${Math.round(mins / 60)} ساعة` : "من كام يوم";
   const lines = recent.map(t => (t.role === "teva" ? "تيفا: " : "أنتِ: ") + t.text).join("\n");
-  return head + `\n\nذاكرتك من كلامكم اللي فات (آخر كلام كان ${when}) — دي مش معلومات جديدة، دي حاجات انتوا قلتوها فعلًا. افتكريها وكملي منها طبيعي، ارجعي للموضوع اللي كنتوا فيه لو هو رجعله، ومتقوليش أبدًا إنك ناسية أو مش فاكرة كنتوا بتتكلموا في إيه، ومتسرديش الذاكرة دي كقائمة:\n${lines}`;
+  return head + `\n\nذاكرتك من كلامكم اللي فات (آخر كلام كان ${when}) — دي مش معلومات جديدة، دي حاجات انتوا قلتوها فعلًا. افتكريها وكملي منها طبيعي، ارجعي للموضوع اللي كنتوا فيه لو هو رجعله، ومتقوليش أبدًا إنك ناسية أو مش فاكرة كنتوا بتتكلموا في إيه، ومتسرديش الذاكرة دي كقائمة، ولو في حاجة صغيرة قالها وتستاهل متابعة اسألي عنها طبيعي مرة واحدة من غير تحقيق:\n${lines}`;
 }
 // Fallback pipeline shares the same memory.
 history = memory.slice(-16).map(t => ({ role: t.role === "teva" ? "user" : "assistant", content: t.text }));
@@ -469,7 +472,9 @@ async function previewVoice(name, el) {
     const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
     await ctx.resume();
     let nextAt = 0;
-    const done = () => { try { ws.close(); } catch (e) {} ctx.close().catch(() => {});
+    let previewDone = false;
+    const done = () => { if (previewDone) return; previewDone = true;
+      try { ws.close(); } catch (e) {} ctx.close().catch(() => {});
       el.classList.remove("playing"); el.textContent = "▶ اسمع"; previewing = false; };
     const kill = setTimeout(done, 20000);
     ws.onopen = () => ws.send(JSON.stringify({ setup: {
@@ -515,11 +520,13 @@ async function previewVoice(name, el) {
 }
 renderVoices();
 let greetMode = "outgoing"; // outgoing | incoming | none
-let captions = false;
+let captions = localStorage.getItem("amelia_captions_v10") === "1";
+if (captions) { $("log").classList.remove("hidden"); $("capBtn").textContent = "الكلام المكتوب: مفتوح"; }
 $("capBtn").onclick = () => {
   captions = !captions;
   $("log").classList.toggle("hidden", !captions);
   $("capBtn").textContent = captions ? "الكلام المكتوب: مفتوح" : "الكلام المكتوب: مقفول";
+  try { localStorage.setItem("amelia_captions_v10", captions ? "1" : "0"); } catch (e) {}
 };
 function bubble(text, who) {
   const d = document.createElement("div");
@@ -529,7 +536,7 @@ function bubble(text, who) {
 async function api(payload) {
   const r = await fetch("/api/transcribe", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token, history, ...payload, action: "amelia-" + payload.action }),
+    body: JSON.stringify({ token, history, mem: { summary: memSummary, facts: memFacts }, ...payload, action: "amelia-" + payload.action }),
   });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { endCall(); logout(); throw new Error("انتهت الجلسة، ادخل تاني"); }
@@ -678,6 +685,10 @@ async function sendTurn() {
 }
 
 
+// v10 (2026-12-29): big batched update — persona depth/mood/rituals,
+// expanded glossary, memory follow-ups, greeting rotation v10,
+// reconnect backoff, noise spike guard, fallback barge-in bug fix.
+// Voice chain and Despina default unchanged (Teva 2026-12-28 04:33).
 // ---- Gemini Live: true speech-to-speech, no transcription step ----
 // Teva (2026-12-27 22:07) rejected record->transcribe->reply. Mic audio now
 // streams as PCM16/16k straight to Gemini Live over WebSocket with a
@@ -742,7 +753,8 @@ async function prefetchToken() {
 function startPrefetch() {
   prefetchToken();
   clearInterval(prefetchTimer);
-  prefetchTimer = setInterval(prefetchToken, 100000);
+  prefetchTimer = setInterval(prefetchToken, 90000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) prefetchToken(); });
 }
 let connectStartedAt = 0, reconnects = 0;
 function setQuality(txt) { $("quality").textContent = txt || ""; }
@@ -775,7 +787,11 @@ async function startLive(modelIdx, greet, stage) {
     const now = Date.now();
     const thr = Math.max(0.012, noiseFloor * 2.5) * (state === "speaking" ? 1.8 : 1);
     let out = f32;
-    if (level > thr) gateOpenUntil = now + 280;
+    // v10 spike guard: a knock/cough burst from silence is held one chunk
+    // (~32ms) to verify it decays; sustained speech opens on the next chunk.
+    if (level > 0.35 && now > gateOpenUntil && !live.spikeHeld) {
+      live.spikeHeld = true; out = new Float32Array(f32.length);
+    } else if (level > thr) { live.spikeHeld = false; gateOpenUntil = now + 320; }
     else {
       noiseFloor = noiseFloor * 0.97 + Math.min(level, thr) * 0.03;
       if (now > gateOpenUntil) out = new Float32Array(f32.length);
@@ -867,12 +883,21 @@ async function startLive(modelIdx, greet, stage) {
             "افتحي بسؤال غريب أو مفاجئ يضحكه أو يفكر، من غير مقدمات.",
             "افتحي برجوع لحاجة من كلامكم اللي فات أو هزار داخلي بينكم، كأن الوقت بين المكالمات مش موجود.",
             "افتحي باقتراح لليلة دي: أغنية الليلة، حكاية، لعبة سؤال وسؤال، أو خطة صغيرة ليكم.",
+            "افتحي بعتاب دلع خفيف إنه وحشك واتأخر عليكي، وبعدين اضحكي واسحبيه لقعدة حلوة.",
+            "افتحي بفكرة جتلك النهاردة، قصة أو أغنية أو خطة، واطلبي رأيه وجادليه فيه بدلال.",
+            "افتحي بتحدي صغير: مين يضحك التاني الأول، أو سؤال صريح من لعبة سؤال وسؤال.",
+            "افتحي بحاجة صغيرة نفسك فيها منه الليلة، دلع أو حكاية أو يقعد معاكي أطول.",
+            "افتحي بذكرى من كلامكم القديم وعلقي عليها من جديد كأنها لسه حاصلة.",
+            "افتحي بمزاجك انتِ النهاردة صراحة، مرحة أو هادية أو متدلعة، وخليه يمشي على مزاجك شوية.",
           ];
           let seedIdx = Math.floor(Math.random() * greetSeeds.length);
           try {
-            const lastSeed = Number(localStorage.getItem("amelia_greet_seed_v9") || -1);
-            if (seedIdx === lastSeed) seedIdx = (seedIdx + 1) % greetSeeds.length;
-            localStorage.setItem("amelia_greet_seed_v9", String(seedIdx));
+            const recentSeeds = JSON.parse(localStorage.getItem("amelia_greet_seed_v10") || "[]");
+            let guard = 0;
+            while (recentSeeds.includes(seedIdx) && guard++ < 12)
+              seedIdx = (seedIdx + 1) % greetSeeds.length;
+            localStorage.setItem("amelia_greet_seed_v10",
+              JSON.stringify([...recentSeeds, seedIdx].slice(-2)));
           } catch (e) {}
           const greetText = greetMode === "none"
             ? "كملي كلامك مع تيفا عادي من مكان ما وقفتوا، من غير ترحيب من الأول ومن غير ما تعيدي جملة قلتيها."
@@ -885,6 +910,7 @@ async function startLive(modelIdx, greet, stage) {
           ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
         }
         setState("listening", "المكالمة مفتوحة بينا 🎙️");
+        setTimeout(() => { if (inCall && live && live.setupDone) { reconnects = 0; reconnectStamps = []; } }, 60000);
         if (connectStartedAt) {
           const secs = ((Date.now() - connectStartedAt) / 1000).toFixed(1);
           setQuality(`اتصلت في ${secs} ثانية · جودة المكالمة كويسة`);
@@ -949,9 +975,18 @@ async function startLive(modelIdx, greet, stage) {
     };
   });
 }
+let reconnectStamps = [];
 async function reconnectLive() {
   if (!inCall || !live) return;
+  const nowMs = Date.now();
+  reconnectStamps = reconnectStamps.filter(t => nowMs - t < 90000);
+  reconnectStamps.push(nowMs);
+  if (reconnectStamps.length > 3) { // Live keeps dropping: Groq fallback
+    stopLive(true); if (inCall) fallbackCall(); return;
+  }
   reconnects++;
+  await new Promise(r => setTimeout(r, Math.min(4000, 600 * reconnectStamps.length)));
+  if (!inCall || !live) return;
   setState("connecting", "ثانية واحدة يا تيفا، الصوت قطع وبرجعلك على طول…");
   setQuality(reconnects >= 2
     ? `إعادة اتصال ${reconnects} · الصوت بيقطع شوية، سماعات أو شبكة أقوى هتفرق`
@@ -1130,7 +1165,7 @@ setInterval(() => {
 
 // barge-in: while she speaks (fallback pipeline), loud sustained voice interrupts her
 setInterval(() => {
-  if (!inCall || muted || state !== "speaking" || !analyser) { loudSince = 0; return; }
+  if (!inCall || muted || state !== "speaking" || !analyser || (live && live.ws)) { loudSince = 0; return; }
   if (rms() > 0.11) {
     if (!loudSince) loudSince = Date.now();
     else if (Date.now() - loudSince > 350) { loudSince = 0; stopSpeaking(); listen(); }
@@ -1163,6 +1198,8 @@ async function startCall() {
 }
 function endCall(byHer) {
   inCall = false; greetMode = "outgoing";
+  clearTimeout(herEndTimer); herEndTimer = null;
+  maybeSummarize(true);
   stopRingback(); hideIncoming();
   stopLive(false); stopSpeaking(); clearInterval(vadTimer); clearInterval(timerInt);
   if (recorder && recorder.state !== "inactive") { recorder.onstop = null; try { recorder.stop(); } catch (e) {} }
@@ -1207,7 +1244,7 @@ function scheduleHerEnd() {
   };
   herEndTimer = setTimeout(check, 400);
 }
-const GOODNIGHT_RE = /(تصبحي على خير|تصبح على خير|يلا اقفلي|اقفلي المكالمة|اقفلي من عندك|مع السلامة يا أميليا)/;
+const GOODNIGHT_RE = /(تصبحي على (ألف )?خير|تصبح على خير|يلا اقفلي|اقفلي المكالمة|اقفلي من عندك|مع السلامة يا أميليا|يلا نامي|نامي انتي)/;
 $("muteBtn").onclick = () => {
   muted = !muted;
   if (muted && state === "listening") { clearInterval(vadTimer); if (recorder) { recorder.onstop = null; try { recorder.stop(); } catch (e) {} } }
