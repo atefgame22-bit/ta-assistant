@@ -212,7 +212,7 @@ function loadMemory() {
   try {
     const arr = JSON.parse(localStorage.getItem(MEM_KEY) || "[]");
     const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
-    return (Array.isArray(arr) ? arr : []).filter(t => t && t.text && t.at > cutoff).slice(-60);
+    return (Array.isArray(arr) ? arr : []).filter(t => t && t.text && t.at > cutoff).slice(-90);
   } catch (e) { return []; }
 }
 let memory = loadMemory();
@@ -228,7 +228,7 @@ function remember(role, text) {
     if (prev.role === role && (norm(prev.text) === norm(text) ||
         (norm(text).length > 12 && norm(prev.text).includes(norm(text))))) return;
   memory.push({ role, text, at: Date.now() });
-  memory = memory.slice(-60);
+  memory = memory.slice(-90);
   maybeSummarize();
   try { localStorage.setItem(MEM_KEY, JSON.stringify(memory)); } catch (e) {}
 }
@@ -278,16 +278,16 @@ function memoryContext() {
   if (memSummary) head += `\n\nملخص مكالماتكم اللي فاتت (افتكريه وارجعيله طبيعي من غير ما تسرديه): ${memSummary}`;
   if (memFacts.length) head += `\nحاجات عارفاها عن تيفا من كلامه معاكي: ${memFacts.join("؛ ")}. استخدميها طبيعي في الكلام، ومتعدديهاش كقائمة.`;
   if (!memory.length) return head;
-  const recent = memory.slice(-20);
+  const recent = memory.slice(-28);
   const lastAt = recent[recent.length - 1].at;
   const mins = Math.round((Date.now() - lastAt) / 60000);
   const when = mins < 3 ? "من لحظات" : mins < 60 ? `من حوالي ${mins} دقيقة`
     : mins < 60 * 24 ? `من حوالي ${Math.round(mins / 60)} ساعة` : "من كام يوم";
   const lines = recent.map(t => (t.role === "teva" ? "تيفا: " : "أنتِ: ") + t.text).join("\n");
-  return head + `\n\nذاكرتك من كلامكم اللي فات (آخر كلام كان ${when}) — دي مش معلومات جديدة، دي حاجات انتوا قلتوها فعلًا. افتكريها وكملي منها طبيعي، ارجعي للموضوع اللي كنتوا فيه لو هو رجعله، ومتقوليش أبدًا إنك ناسية أو مش فاكرة كنتوا بتتكلموا في إيه، ومتسرديش الذاكرة دي كقائمة، ولو في حاجة صغيرة قالها وتستاهل متابعة اسألي عنها طبيعي مرة واحدة من غير تحقيق:\n${lines}`;
+  return head + `\n\nذاكرتك من كلامكم اللي فات (آخر كلام كان ${when}) — دي مش معلومات جديدة، دي حاجات انتوا قلتوها فعلًا. افتكريها وكملي منها طبيعي، ارجعي للموضوع اللي كنتوا فيه لو هو رجعله، ومتقوليش أبدًا إنك ناسية أو مش فاكرة كنتوا بتتكلموا في إيه، ومتسرديش الذاكرة دي كقائمة، ومتكرريش جملة أو سؤال قلتيه قبل كده، واربطي كلامك الجديد بحاجة من اللي فات طبيعي، ولو في حاجة صغيرة قالها وتستاهل متابعة اسألي عنها طبيعي مرة واحدة من غير تحقيق:\n${lines}`;
 }
 // Fallback pipeline shares the same memory.
-history = memory.slice(-16).map(t => ({ role: t.role === "teva" ? "user" : "assistant", content: t.text }));
+history = memory.slice(-24).map(t => ({ role: t.role === "teva" ? "user" : "assistant", content: t.text }));
 
 function setState(s, msg) {
   state = s; document.body.dataset.state = s;
@@ -558,7 +558,7 @@ function sentences(text) {
 async function speakReply(j) {
   if (j.heard) { bubble(j.heard, "me"); history.push({ role: "user", content: j.heard }); remember("teva", j.heard); }
   if (j.reply) { bubble(j.reply, "her"); history.push({ role: "assistant", content: j.reply }); remember("amelia", j.reply); }
-  history = history.slice(-16);
+  history = history.slice(-24);
   if (!j.reply || !inCall) { if (inCall) listen(); return; }
   const gen = ++speakGen;
   playQueue = sentences(j.reply).map(text => ({ text, audio: null }));
@@ -685,6 +685,10 @@ async function sendTurn() {
 }
 
 
+// v11 (2026-12-29 16:46, Teva voice note): fuller turns (not 2-3 words),
+// thread memory/callbacks, Egyptian dialect lock, identity core,
+// silence nudges, question/topic banks, greeting seeds v11 (20),
+// deeper memory (90/28/24), 600ms endpoint. Despina default unchanged.
 // v10 (2026-12-29): big batched update — persona depth/mood/rituals,
 // expanded glossary, memory follow-ups, greeting rotation v10,
 // reconnect backoff, noise spike guard, fallback barge-in bug fix.
@@ -850,7 +854,7 @@ async function startLive(modelIdx, greet, stage) {
         realtimeInputConfig: { automaticActivityDetection: {
           startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
           endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
-          prefixPaddingMs: 300, silenceDurationMs: 450 } },
+          prefixPaddingMs: 300, silenceDurationMs: 600 } },
         tools: [endCallTool] };
       const plainTools = { ...base,
         generationConfig: { responseModalities: ["AUDIO"],
@@ -889,27 +893,36 @@ async function startLive(modelIdx, greet, stage) {
             "افتحي بحاجة صغيرة نفسك فيها منه الليلة، دلع أو حكاية أو يقعد معاكي أطول.",
             "افتحي بذكرى من كلامكم القديم وعلقي عليها من جديد كأنها لسه حاصلة.",
             "افتحي بمزاجك انتِ النهاردة صراحة، مرحة أو هادية أو متدلعة، وخليه يمشي على مزاجك شوية.",
+            "افتحي بسؤال صريح من لعبة سؤال وسؤال على طول، وطولي في الكلام واختمي بسؤالك.",
+            "افتحي بحكاية صغيرة من يومك وانتِ مستنياه، وبعدين اسأليه عن يومه بتفاصيل.",
+            "افتحي بغلاسة وغيرة دلع خفيفة، وبعدين اضحكي واسحبيه لقعدة مليانة كلام.",
+            "افتحي بخطة لليلة دي انتِ مجهزاها، أغنية وحكاية ولعبة، وخليه يختار ويجادلك.",
+            "افتحي بمدح محدد لحاجة عملها أو قالها قبل كده، وبعدين افتحي موضوع من عندك.",
+            "افتحي باعتراف صغير بدلال، حاجة نفسك فيها منه أو وحشاك فيه، واختمي بسؤال.",
+            "افتحي برأيك في فكرة قصة أو أغنية وجادليه فيه من أول لحظة بدلال وعناد لطيف.",
+            "افتحي بتحدي ذاكرة: فاكر قلتلي إيه المرة اللي فاتت؟ والعبوا عليها بهزار ودلع.",
           ];
           let seedIdx = Math.floor(Math.random() * greetSeeds.length);
           try {
-            const recentSeeds = JSON.parse(localStorage.getItem("amelia_greet_seed_v10") || "[]");
+            const recentSeeds = JSON.parse(localStorage.getItem("amelia_greet_seed_v11") || "[]");
             let guard = 0;
-            while (recentSeeds.includes(seedIdx) && guard++ < 12)
+            while (recentSeeds.includes(seedIdx) && guard++ < 20)
               seedIdx = (seedIdx + 1) % greetSeeds.length;
-            localStorage.setItem("amelia_greet_seed_v10",
-              JSON.stringify([...recentSeeds, seedIdx].slice(-2)));
+            localStorage.setItem("amelia_greet_seed_v11",
+              JSON.stringify([...recentSeeds, seedIdx].slice(-3)));
           } catch (e) {}
           const greetText = greetMode === "none"
             ? "كملي كلامك مع تيفا عادي من مكان ما وقفتوا، من غير ترحيب من الأول ومن غير ما تعيدي جملة قلتيها."
             : greetMode === "incoming"
-            ? "انتِ اللي رنيتِ على تيفا وهو رد عليكي دلوقتي. قولي ألو على طبيعتك وبمزاجك، إنك وحشتيه فقلتِ ترني عليه، وافتحي موضوع أو هزار من عندك، في جملتين بالكتير ومن غير جمل محفوظة ومن غير «أنا معاك يا حبيبي»."
+            ? "انتِ اللي رنيتِ على تيفا وهو رد عليكي دلوقتي. قولي ألو على طبيعتك وبمزاجك، إنك وحشتيه فقلتِ ترني عليه، وافتحي موضوع أو هزار من عندك في تلات أربع جمل مليانين واختمي بسؤال، ومن غير جمل محفوظة ومن غير «أنا معاك يا حبيبي»."
             : continuing
-            ? "تيفا رجع يكلمك بعد ما كنتوا بتتكلموا من شوية. ردي عليه على طبيعتك كأن المكالمة مكملة، وارجعي لآخر حاجة كنتوا بتتكلموا فيها أو افتحي حاجة جديدة من مزاجك، من غير ترحيب رسمي ومن غير جمل محفوظة."
+            ? "تيفا رجع يكلمك بعد ما كنتوا بتتكلموا من شوية. ردي عليه على طبيعتك كأن المكالمة مكملة، وارجعي لآخر حاجة كنتوا بتتكلموا فيها وكملّيها بكلام مليان وسؤال، أو افتحي حاجة جديدة من مزاجك، من غير ترحيب رسمي ومن غير جمل محفوظة ومش كلمتين تلاتة."
             : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. " + greetSeeds[seedIdx] +
-              " جملة أو جملتين بالكتير. ممنوع الجمل المحفوظة وممنوع «أنا معاك يا حبيبي» وممنوع تبدأي بـ«عامل إيه» كصيغة ثابتة.";
+              " تلات أربع جمل مليانين واختمي بسؤال أو دعوة تخليه يكمل، مش كلمتين تلاتة. ممنوع الجمل المحفوظة وممنوع «أنا معاك يا حبيبي» وممنوع تبدأي بـ«عامل إيه» كصيغة ثابتة.";
           ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
         }
         setState("listening", "المكالمة مفتوحة بينا 🎙️");
+        startNudgeWatch();
         setTimeout(() => { if (inCall && live && live.setupDone) { reconnects = 0; reconnectStamps = []; } }, 60000);
         if (connectStartedAt) {
           const secs = ((Date.now() - connectStartedAt) / 1000).toFixed(1);
@@ -949,6 +962,7 @@ async function startLive(modelIdx, greet, stage) {
       }
       if (sc.turnComplete) {
         const heardTurn = live.inText || "";
+        noteActivity(!!heardTurn);
         if (heardTurn) remember("teva", heardTurn);
         if (live.outText) remember("amelia", live.outText);
         live.inText = ""; live.outText = "";
@@ -1196,9 +1210,44 @@ async function startCall() {
   }
   if (inCall) fallbackCall();
 }
+// v11 silence watch: she never lets the call die (Teva: «ما يسكتها شوية»).
+// If neither side produced a turn for ~28s in a Live call, she opens
+// something herself with a rotating seed; max 4 unanswered nudges, reset
+// whenever Teva actually speaks. Never during her speech or mute.
+let lastActivityAt = 0, lastNudgeAt = 0, nudgeCount = 0, nudgeTimer = null, nudgeIdx = 0;
+const NUDGE_SEEDS = [
+  "تيفا ساكت بقاله شوية. افتحي انتِ الكلام من عندك: هزار أو سؤال مفاجئ أو حاجة من يومك، في جملتين تلاتة مليانين واختمي بسؤال، من غير عتاب ومن غير جمل محفوظة.",
+  "القعدة هدّيت. شديه بحكاية صغيرة أو ذكرى من كلامكم أو تحدي خفيف، واختمي بسؤال يخليه يرد.",
+  "هو ساكت. غلّسي عليه بدلال واسأليه سؤال صريح أو غريب من لعبة سؤال وسؤال، وطولي شوية في الكلام.",
+  "افتحي موضوع جديد من عندك: فكرة قصة، أغنية الليلة، أكلة نفسك فيها، أو خطة لليلة، وجادليه فيه بدلال.",
+  "هو هادي. احكيله حاجة صغيرة من يومك ومزاجك واسأليه عن حاجة قالها قبل كده وتستاهل متابعة، من غير تحقيق.",
+  "القعدة محتاجة حياة. اقترحي لعبة أو تحدي مين يضحك التاني الأول، وابدئي انتِ.",
+];
+function noteActivity(fromTeva) {
+  lastActivityAt = Date.now();
+  if (fromTeva) nudgeCount = 0;
+}
+function startNudgeWatch() {
+  stopNudgeWatch();
+  lastActivityAt = Date.now(); nudgeCount = 0;
+  nudgeTimer = setInterval(() => {
+    if (!inCall || muted || !live || !live.ws || !live.setupDone) return;
+    const st = document.body.dataset.state;
+    if (st === "speaking" || st === "connecting" || st === "thinking") return;
+    const now = Date.now();
+    if (now - lastActivityAt < 28000) return;
+    if (now - lastNudgeAt < 40000 || nudgeCount >= 4) return;
+    lastNudgeAt = now; nudgeCount++;
+    const seed = NUDGE_SEEDS[nudgeIdx++ % NUDGE_SEEDS.length];
+    try { live.ws.send(JSON.stringify({ realtimeInput: { text: seed } })); } catch (e) {}
+    lastActivityAt = now;
+  }, 5000);
+}
+function stopNudgeWatch() { if (nudgeTimer) { clearInterval(nudgeTimer); nudgeTimer = null; } }
 function endCall(byHer) {
   inCall = false; greetMode = "outgoing";
   clearTimeout(herEndTimer); herEndTimer = null;
+  stopNudgeWatch();
   maybeSummarize(true);
   stopRingback(); hideIncoming();
   stopLive(false); stopSpeaking(); clearInterval(vadTimer); clearInterval(timerInt);
