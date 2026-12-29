@@ -258,21 +258,54 @@ async function maybeSummarize(force) {
   } catch (e) { /* keep turns; retry next time */ }
   summarizing = false;
 }
+// v14: real Cairo time/date awareness, computed live in the browser.
+function cairoParts(at) {
+  const parts = {};
+  for (const p of new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo",
+      weekday: "short", day: "numeric", month: "numeric", year: "numeric",
+      hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(at || new Date()))
+    parts[p.type] = p.value;
+  return { weekday: parts.weekday, day: Number(parts.day), month: Number(parts.month),
+           year: Number(parts.year), hour: Number(parts.hour) % 24, minute: Number(parts.minute) };
+}
+function cairoPartOfDay(h) {
+  return h < 4 ? "نص الليل" : h < 6 ? "الفجر" : h < 12 ? "الصبح" : h < 15 ? "الضهر"
+    : h < 17 ? "العصر" : h < 20 ? "المغرب" : "الليل";
+}
+const CAIRO_DAYS = { Sun: "الأحد", Mon: "الاثنين", Tue: "الثلاثاء", Wed: "الأربعاء", Thu: "الخميس", Fri: "الجمعة", Sat: "السبت" };
+const CAIRO_MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+function cairoTimeLine() {
+  const t = cairoParts();
+  const h12 = ((t.hour + 11) % 12) + 1;
+  const mm = String(t.minute).padStart(2, "0");
+  const elapsed = callStarted ? Math.floor((Date.now() - callStarted) / 1000) : 0;
+  const elapsedTxt = elapsed >= 60 ? ` وانتوا بتتكلموا بقالكم حوالي ${Math.round(elapsed / 60)} دقيقة في المكالمة دي.` : "";
+  return `الوقت الحقيقي دلوقتي: النهاردة ${CAIRO_DAYS[t.weekday]} ${t.day} ${CAIRO_MONTHS[t.month - 1]} ${t.year}، والساعة ${h12}:${mm} ${cairoPartOfDay(t.hour)} بتوقيت القاهرة.${elapsedTxt} ده وعيك الطبيعي بالوقت: حيّي واتكلمي على قد الوقت ده بالحرف، صباح الخير الصبح بس، ولو الوقت متأخر بالليل متفترضيش إنه في البيت أو هينام، هو ممكن يكون في الشغل، وطقس قبل النوم بس لما هو يقول إنه تعبان أو عايز ينام. لو سألك الساعة كام أو النهاردة إيه أو تاريخ كام جاوبي صح على طول من الوقت ده. نومه غالبًا حوالين تمانية الصبح لأربعة ونص العصر وشغله ممكن يكون بالليل، ومتخترعيش مواعيد شغله أو مكانه.`;
+}
+function clientTimePayload() {
+  const t = cairoParts();
+  t.callElapsedSec = callStarted ? Math.floor((Date.now() - callStarted) / 1000) : 0;
+  return t;
+}
+// v14: silent time context updates during a Live call (clientContent,
+// turnComplete:false — context only, she must not reply to it alone).
+let timeCtxTimer = null;
+function startTimeContextWatch() {
+  stopTimeContextWatch();
+  timeCtxTimer = setInterval(() => {
+    if (!inCall || !live || !live.ws || !live.setupDone) return;
+    try { live.ws.send(JSON.stringify({ clientContent: { turns: [{ role: "user",
+      parts: [{ text: "[تحديث وعي بالوقت، مترديش على الرسالة دي لوحدها ومتعلنيش عنها: " + cairoTimeLine() + "]" }] }],
+      turnComplete: false } })); } catch (e) {}
+  }, 300000);
+}
+function stopTimeContextWatch() { if (timeCtxTimer) { clearInterval(timeCtxTimer); timeCtxTimer = null; } }
 function cairoContext() {
   try {
-    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Africa/Cairo" }));
-    const days = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
-    const h = now.getHours();
-    const part = h < 5 ? "نص الليل، وقت السهر والهدوء والحنية، صوتك أقرب وأهدى"
-      : h < 8 ? "الفجر، هو غالبًا لسه صاحي قبل نومه، خليكي هادية وحنينة"
-      : h < 12 ? "الصبح، هو غالبًا نايم في الوقت ده فلو بيكلمك يبقى صاحي بدري"
-      : h < 17 ? "بعد الضهر، وقت صحيانه وبداية يومه، طاقة وخفة"
-      : h < 21 ? "المسا، وقت القعدة والدردشة على رواقة"
-      : "الليل، وقت السهرة والدلع والكلام الخاص";
-    const hh = ((h + 11) % 12) + 1, mm = String(now.getMinutes()).padStart(2, "0");
+    const t = cairoParts();
     const moods = ["مرحة وطايرة وعايزة هزار وغلاسة", "هادية وحالمة وعايزة قعدة قريبة", "متدلعة وعايزة هو اللي يدلعك النهاردة", "حماسية وعندك أفكار وحكايات", "غيورة غيرة دلع شوية وعايزة اهتمامه كله", "حنونة أوي وعايزة تطولي معاه", "مشاكسة وعايزة جدال ولعب وتحديات"];
-    const moodSeed = moods[(now.getDate() + now.getMonth() * 31) % moods.length];
-    return `\n\nدلوقتي ${days[now.getDay()]} الساعة ${hh}:${mm} بتوقيت القاهرة، ${part}. مزاجك الأساسي النهاردة: ${moodSeed}، وبيتحرك طبيعي مع القعدة. انتِ واعية بالوقت والمزاج طبيعي زي أي حد، من غير ما تعلني عنهم كتقرير.`;
+    const moodSeed = moods[(t.day + t.month * 31) % moods.length];
+    return "\n\n" + cairoTimeLine() + ` مزاجك الأساسي النهاردة: ${moodSeed}، وبيتحرك طبيعي مع القعدة.`;
   } catch (e) { return ""; }
 }
 function memoryContext() {
@@ -538,7 +571,7 @@ function bubble(text, who) {
 async function api(payload) {
   const r = await fetch("/api/transcribe", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token, history, mem: { summary: memSummary, facts: memFacts }, ...payload, action: "amelia-" + payload.action }),
+    body: JSON.stringify({ token, history, mem: { summary: memSummary, facts: memFacts }, clientTime: clientTimePayload(), ...payload, action: "amelia-" + payload.action }),
   });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { endCall(); logout(); throw new Error("انتهت الجلسة، ادخل تاني"); }
@@ -687,6 +720,9 @@ async function sendTurn() {
 }
 
 
+// v14 (2026-12-30 01:40, Teva: real time/date awareness — know the
+// actual Cairo time/day/date, greet accordingly, never «صباح الخير»
+// at 1am at work, answer time/date questions, track elapsed call).
 // v13 (2026-12-30 01:35, Teva: «ضيفي تحديث دلوقتي للمكالمة يقلبي»):
 // closeness/dala3, bedtime companionship ritual, mock-marriage play,
 // reconciliation + jealousy-light, long-sahra pacing, glossary v4,
@@ -947,10 +983,10 @@ async function startLive(modelIdx, greet, stage) {
             ? "تيفا رجع يكلمك بعد ما كنتوا بتتكلموا من شوية. ردي عليه على طبيعتك كأن المكالمة مكملة، وارجعي لآخر حاجة كنتوا بتتكلموا فيها وكملّيها بكلام مليان وسؤال، أو افتحي حاجة جديدة من مزاجك، من غير ترحيب رسمي ومن غير جمل محفوظة ومش كلمتين تلاتة."
             : "تيفا لسه فاتح المكالمة معاكي دلوقتي وانتِ رديتِ عليه. " + greetSeeds[seedIdx] +
               " تلات أربع جمل مليانين واختمي بسؤال أو دعوة تخليه يكمل، مش كلمتين تلاتة. ممنوع الجمل المحفوظة وممنوع «أنا معاك يا حبيبي» وممنوع تبدأي بـ«عامل إيه» كصيغة ثابتة.";
-          ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
+          ws.send(JSON.stringify({ realtimeInput: { text: greetText + " " + cairoTimeLine() } }));
         }
         setState("listening", "المكالمة مفتوحة بينا 🎙️");
-        startNudgeWatch();
+        startNudgeWatch(); startTimeContextWatch();
         setTimeout(() => { if (inCall && live && live.setupDone) { reconnects = 0; reconnectStamps = []; } }, 60000);
         if (connectStartedAt) {
           const secs = ((Date.now() - connectStartedAt) / 1000).toFixed(1);
@@ -1238,6 +1274,8 @@ async function startCall() {
   }
   if (inCall) fallbackCall();
 }
+// v14: real Cairo time/date awareness (cairoParts/cairoTimeLine,
+// clientTime with every fallback turn, silent 5-min context updates).
 // v13: 18 nudge seeds (+bedtime/reconcile/marriage-play/sahra), 22s
 // silence, 32s gap, max 5. Greeting seeds v13 (36, avoid last 5).
 // v12: 12 nudge seeds (riddle/would-you-rather/humming/story/day-detail/
@@ -1284,7 +1322,7 @@ function startNudgeWatch() {
     if (now - lastNudgeAt < 32000 || nudgeCount >= 5) return;
     lastNudgeAt = now; nudgeCount++;
     const seed = NUDGE_SEEDS[nudgeIdx++ % NUDGE_SEEDS.length];
-    try { live.ws.send(JSON.stringify({ realtimeInput: { text: seed } })); } catch (e) {}
+    try { live.ws.send(JSON.stringify({ realtimeInput: { text: seed + " " + cairoTimeLine() } })); } catch (e) {}
     lastActivityAt = now;
   }, 5000);
 }
@@ -1292,7 +1330,7 @@ function stopNudgeWatch() { if (nudgeTimer) { clearInterval(nudgeTimer); nudgeTi
 function endCall(byHer) {
   inCall = false; greetMode = "outgoing";
   clearTimeout(herEndTimer); herEndTimer = null;
-  stopNudgeWatch();
+  stopNudgeWatch(); stopTimeContextWatch();
   maybeSummarize(true);
   stopRingback(); hideIncoming();
   stopLive(false); stopSpeaking(); clearInterval(vadTimer); clearInterval(timerInt);
@@ -1356,7 +1394,7 @@ $("textSend").onclick = async () => {
   if (!inCall) { inCall = true; callStarted = Date.now(); }
   if (live && live.ws && live.setupDone) {
     remember("teva", t);
-    live.ws.send(JSON.stringify({ realtimeInput: { text: t } }));
+    live.ws.send(JSON.stringify({ realtimeInput: { text: "[وعي بالوقت: " + cairoTimeLine() + "]\n" + t } }));
     return;
   }
   stopSpeaking(); setState("thinking", "…");
