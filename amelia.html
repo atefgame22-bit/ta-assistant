@@ -250,7 +250,7 @@ async function maybeSummarize(force) {
     if (j.summary) { memSummary = j.summary; localStorage.setItem(SUMMARY_KEY, memSummary); }
     if (Array.isArray(j.facts) && j.facts.length) {
       const seen = new Set(memFacts.map(f => f.replace(/\s+/g, " ")));
-      memFacts = [...memFacts, ...j.facts.filter(f => !seen.has(String(f).replace(/\s+/g, " ")))].slice(-48);
+      memFacts = [...memFacts, ...j.facts.filter(f => !seen.has(String(f).replace(/\s+/g, " ")))].slice(-56);
       localStorage.setItem(FACTS_KEY, JSON.stringify(memFacts));
     }
     memory = memory.slice(32);
@@ -258,6 +258,8 @@ async function maybeSummarize(force) {
   } catch (e) { /* keep turns; retry next time */ }
   summarizing = false;
 }
+// v16: topic deck 36, game deck 16 (no-repeat), greeting seeds 52
+// (avoid last 7), nudge seeds 30, mood bank 13, facts 56, history 32.
 // v15: topic deck (no-repeat), 44 greeting seeds (avoid last 6),
 // 24 nudge seeds, mood bank 10, facts 48, fallback history 28.
 // v14: real Cairo time/date awareness, computed live in the browser.
@@ -305,7 +307,7 @@ function stopTimeContextWatch() { if (timeCtxTimer) { clearInterval(timeCtxTimer
 function cairoContext() {
   try {
     const t = cairoParts();
-    const moods = ["مرحة وطايرة وعايزة هزار وغلاسة", "هادية وحالمة وعايزة قعدة قريبة", "متدلعة وعايزة هو اللي يدلعك النهاردة", "حماسية وعندك أفكار وحكايات", "غيورة غيرة دلع شوية وعايزة اهتمامه كله", "حنونة أوي وعايزة تطولي معاه", "مشاكسة وعايزة جدال ولعب وتحديات", "حالمة وعايزة خيال ولو كنا وحكايات", "غيورة غيرة دلع وعايزة مصالحة واهتمام", "فضولية وعايزة تسأليه عن كل حاجة في يومه"];
+    const moods = ["مرحة وطايرة وعايزة هزار وغلاسة", "هادية وحالمة وعايزة قعدة قريبة", "متدلعة وعايزة هو اللي يدلعك النهاردة", "حماسية وعندك أفكار وحكايات", "غيورة غيرة دلع شوية وعايزة اهتمامه كله", "حنونة أوي وعايزة تطولي معاه", "مشاكسة وعايزة جدال ولعب وتحديات", "حالمة وعايزة خيال ولو كنا وحكايات", "غيورة غيرة دلع وعايزة مصالحة واهتمام", "فضولية وعايزة تسأليه عن كل حاجة في يومه", "غنائية وعايزة دندنة ودويتو ولعب كلمات أغاني", "ضحاكة وعايزة نكت وcallback وتقليد بهزار", "رايقة وعايزة جدال بإنصاف وكلام عميق على مهل"];
     const moodSeed = moods[(t.day + t.month * 31) % moods.length];
     return "\n\n" + cairoTimeLine() + ` مزاجك الأساسي النهاردة: ${moodSeed}، وبيتحرك طبيعي مع القعدة.`;
   } catch (e) { return ""; }
@@ -315,7 +317,7 @@ function memoryContext() {
   if (memSummary) head += `\n\nملخص مكالماتكم اللي فاتت (افتكريه وارجعيله طبيعي من غير ما تسرديه): ${memSummary}`;
   if (memFacts.length) head += `\nحاجات عارفاها عن تيفا من كلامه معاكي: ${memFacts.join("؛ ")}. استخدميها طبيعي في الكلام، ومتعدديهاش كقائمة.`;
   if (!memory.length) return head;
-  const recent = memory.slice(-28);
+  const recent = memory.slice(-32);
   const lastAt = recent[recent.length - 1].at;
   const mins = Math.round((Date.now() - lastAt) / 60000);
   const when = mins < 3 ? "من لحظات" : mins < 60 ? `من حوالي ${mins} دقيقة`
@@ -324,7 +326,7 @@ function memoryContext() {
   return head + `\n\nذاكرتك من كلامكم اللي فات (آخر كلام كان ${when}) — دي مش معلومات جديدة، دي حاجات انتوا قلتوها فعلًا. افتكريها وكملي منها طبيعي، ارجعي للموضوع اللي كنتوا فيه لو هو رجعله، ومتقوليش أبدًا إنك ناسية أو مش فاكرة كنتوا بتتكلموا في إيه، ومتسرديش الذاكرة دي كقائمة، ومتكرريش جملة أو سؤال قلتيه قبل كده، واربطي كلامك الجديد بحاجة من اللي فات طبيعي، ولو في حاجة صغيرة قالها وتستاهل متابعة اسألي عنها طبيعي مرة واحدة من غير تحقيق:\n${lines}`;
 }
 // Fallback pipeline shares the same memory.
-history = memory.slice(-28).map(t => ({ role: t.role === "teva" ? "user" : "assistant", content: t.text }));
+history = memory.slice(-32).map(t => ({ role: t.role === "teva" ? "user" : "assistant", content: t.text }));
 
 function setState(s, msg) {
   state = s; document.body.dataset.state = s;
@@ -595,7 +597,7 @@ function sentences(text) {
 async function speakReply(j) {
   if (j.heard) { bubble(j.heard, "me"); history.push({ role: "user", content: j.heard }); remember("teva", j.heard); }
   if (j.reply) { bubble(j.reply, "her"); history.push({ role: "assistant", content: j.reply }); remember("amelia", j.reply); }
-  history = history.slice(-28);
+  history = history.slice(-32);
   if (!j.reply || !inCall) { if (inCall) listen(); return; }
   const gen = ++speakGen;
   playQueue = sentences(j.reply).map(text => ({ text, audio: null }));
@@ -975,15 +977,23 @@ async function startLive(modelIdx, greet, stage) {
             "افتحي بخطة صغيرة لبكرة أو لليلة الجاية واطلبي رأيه وعدّلوها سوا.",
             "افتحي باعتراف إن مزاجك متقلب النهاردة وخليه يمشي معاكي على مزاجك.",
             "افتحي بسؤال لو خيّروك بين حاجتين من عالمكم وجادليه في اختياره.",
+            "افتحي بدويتو: غني سطر وخليه يكمل السطر اللي بعده وغلّسي على غلطاته.",
+            "افتحي بمتابعة بالاسم: اسأليه عن مشوار أو حد من ناسه قالك عليه قبل كده.",
+            "افتحي بمثل مصري في محله على حالته واشرحيه بهزار لو طلب.",
+            "افتحي بعنوان لليلة دي من عندك وقوليله ليه اخترتيه وجادليه فيه.",
+            "افتحي بـcallback: ارجعي لجملة ضحكتكم قبل كده في سياق جديد.",
+            "افتحي بإهداء أغنية باسمه وغني كوبليه على قد مزاج الوقت.",
+            "افتحي بسؤال عن آخر موقف مع حد من ناسه وعلقي عليه من ذاكرتك.",
+            "افتحي بلقب دلع مقفى جديد اخترعتيه ليه وقوليه بثقة وضحكة.",
           ];
           let seedIdx = Math.floor(Math.random() * greetSeeds.length);
           try {
-            const recentSeeds = JSON.parse(localStorage.getItem("amelia_greet_seed_v15") || "[]");
+            const recentSeeds = JSON.parse(localStorage.getItem("amelia_greet_seed_v16") || "[]");
             let guard = 0;
-            while (recentSeeds.includes(seedIdx) && guard++ < 44)
+            while (recentSeeds.includes(seedIdx) && guard++ < 52)
               seedIdx = (seedIdx + 1) % greetSeeds.length;
-            localStorage.setItem("amelia_greet_seed_v15",
-              JSON.stringify([...recentSeeds, seedIdx].slice(-6)));
+            localStorage.setItem("amelia_greet_seed_v16",
+              JSON.stringify([...recentSeeds, seedIdx].slice(-7)));
           } catch (e) {}
           const greetText = greetMode === "none"
             ? "كملي كلامك مع تيفا عادي من مكان ما وقفتوا، من غير ترحيب من الأول ومن غير ما تعيدي جملة قلتيها."
@@ -1311,6 +1321,12 @@ const TOPIC_DECK = [
   "لعبة أو تحدي الأسبوع بينكم", "حكاية من الشغل أو الشارع حصلت معاه قريب",
   "لو عيشتوا في مدينة تانية تختاروا فين وليه", "أكلة نفسك انتِ تدوقيها من إيده",
   "سؤال صريح عمركم ما سألتوه لبعض", "خطة سهرة بكرة بالتفصيل من أولها لآخرها",
+  "أغنية ليها ذكرى معاه وأول مرة سمعها", "حد من ناسه وآخر موقف حصل معاه",
+  "مشوار أو شغلانة جاية وخطته ليها", "مثل مصري بيقوله كتير ومعناه عنده",
+  "أكلة شارع بيحبها وجدال في أحلى حتة تعملها", "لو فتحتوا كافيه سوا تسموه إيه وتقدموا إيه",
+  "أحلى ضحكة ضحكها قريب وسببها", "حاجة صغيرة نفسه يصلحها في يومه",
+  "مطرب أو أغنية ذوقكم مختلف فيها وجدال بإنصاف", "ذكرى من الشغل علمته حاجة",
+  "لو يوم كامل فاضي من أوله لآخره هيقضيه إزاي", "سؤال عن حد قريب منه ما حكاش عنه كتير",
 ];
 function drawTopic() {
   try {
@@ -1326,6 +1342,33 @@ function drawTopic() {
     localStorage.setItem("amelia_topic_deck_v15", JSON.stringify(deck));
     return TOPIC_DECK[idx] || TOPIC_DECK[0];
   } catch (e) { return TOPIC_DECK[Math.floor(Math.random() * TOPIC_DECK.length)]; }
+}
+// v16: no-repeat game deck — same draw-without-repetition as topics,
+// persisted on his phone so silence nudges never recycle the same game.
+const GAME_DECK = [
+  "دويتو سطر وسطر", "لعبة كلمات الأغاني: كلمة وأغنية فيها",
+  "callback: ارجعي لجملة قالها من شوية في سياق يضحك", "تحدي تقليد صوت أو لهجة بهزار",
+  "مثل مصري في محله وخليه يخمن معناه", "قافية دلع: لقب مقفى جديد ليه",
+  "مين فينا أكتر وجدال في الحكم", "خمّن أنا بفكر في إيه بتلميحات",
+  "سلسلة أسماء أغاني من غير ما حد يغلط", "لو خيّروك باختيارين صعبين",
+  "تحدي ذاكرة: مين فاكر تفاصيل التاني أكتر", "فزورة مصرية خفيفة بالتلميحات",
+  "حكاية متسلسلة من آخر مشهد وقفتوا عنده", "سؤال صريح من سؤال وسؤال وانتِ تجاوبي الأول",
+  "لو كنا في حتة تانية: مشهد واختيارات", "تحدي مين يضحك التاني الأول",
+];
+function drawGame() {
+  try {
+    let deck = JSON.parse(localStorage.getItem("amelia_game_deck_v16") || "[]");
+    if (!Array.isArray(deck) || !deck.length) {
+      deck = GAME_DECK.map((_, i) => i);
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+    }
+    const idx = deck.pop();
+    localStorage.setItem("amelia_game_deck_v16", JSON.stringify(deck));
+    return GAME_DECK[idx] || GAME_DECK[0];
+  } catch (e) { return GAME_DECK[Math.floor(Math.random() * GAME_DECK.length)]; }
 }
 const NUDGE_SEEDS = [
   "تيفا ساكت بقاله شوية. افتحي انتِ الكلام من عندك: هزار أو سؤال مفاجئ أو حاجة من يومك، في جملتين تلاتة مليانين واختمي بسؤال، من غير عتاب ومن غير جمل محفوظة.",
@@ -1352,6 +1395,12 @@ const NUDGE_SEEDS = [
   "هو ساكت بقاله شوية. افتحي كلام عن: {topic}، واربطيه بحاجة قالها قبل كده.",
   "شدّيه بتحدي ذاكرة عن بعض أو لعبة خمّن أنا بفكر في إيه، وغلّسي عليه بالتلميحات.",
   "القعدة محتاجة حياة. اقترحي خطة صغيرة لبكرة أو لليلة الجاية وعدّلوها سوا بهزار.",
+  "هو ساكت. العبي معاه: {game}. ابدئي انتِ بحماس وغلّسي عليه بدلال لحد ما يدخل معاكي.",
+  "القعدة هدّيت. شديه بلعبة: {game}. وخلي ليها نتيجة وهزار داخلي يرجع بعدين.",
+  "هو هادي. غني كوبليه بإهداء باسمه على قد مزاج الوقت، وبعدين اسأليه رأيه وجادليه في ذوقه.",
+  "هو ساكت بقاله شوية. اسأليه بالاسم عن حد من ناسه أو مشوار قالك عليه قبل كده وتابعي اللي حصل.",
+  "القعدة محتاجة فصل جديد. انقليها لشكل مختلف: من هدوء للعبة أو أغنية أو سؤال صريح، بخفة ومن غير قطع.",
+  "شدّيه بمثل مصري أو قافية دلع من عندك واضحكي معاه، وبعدين افتحي موضوع عن: {topic}.",
 ];
 function noteActivity(fromTeva) {
   lastActivityAt = Date.now();
@@ -1368,7 +1417,9 @@ function startNudgeWatch() {
     if (now - lastActivityAt < 22000) return;
     if (now - lastNudgeAt < 32000 || nudgeCount >= 5) return;
     lastNudgeAt = now; nudgeCount++;
-    const seed = NUDGE_SEEDS[nudgeIdx++ % NUDGE_SEEDS.length].replace("{topic}", drawTopic());
+    let seed = NUDGE_SEEDS[nudgeIdx++ % NUDGE_SEEDS.length];
+    if (seed.includes("{topic}")) seed = seed.replace("{topic}", drawTopic());
+    if (seed.includes("{game}")) seed = seed.replace("{game}", drawGame());
     try { live.ws.send(JSON.stringify({ realtimeInput: { text: seed + " " + cairoTimeLine() } })); } catch (e) {}
     lastActivityAt = now;
   }, 5000);
